@@ -1,0 +1,60 @@
+export type FixtureMeta = {
+  file: string;
+  note: string;
+  expect?: string;
+  flags?: Partial<{
+    hasUgc: boolean;
+    kidsCategory: boolean;
+    hasIap: boolean;
+    hasExternalPayments: boolean;
+    hasThirdPartyLogin: boolean;
+    hasSignInWithApple: boolean;
+    medicalClaims: boolean;
+    cryptoFeatures: boolean;
+    hasLogin: boolean;
+  }>;
+};
+
+/** Sample IPAs shipped under /fixtures — use these to exercise the scanner. */
+export const FIXTURES: FixtureMeta[] = [
+  { file: '01-clean-pass.ipa', note: 'Clean baseline', expect: 'Mostly pass', flags: { hasIap: true } },
+  { file: '02-missing-privacy-manifest.ipa', note: 'No PrivacyInfo.xcprivacy', expect: 'Fail · privacy' },
+  { file: '03-hardcoded-secrets.ipa', note: 'sk_live / API keys in binary', expect: 'Fail · secrets' },
+  {
+    file: '04-google-login-no-siwa.ipa',
+    note: 'Google/FB login, no Apple',
+    expect: 'Fail · 4.8',
+    flags: { hasThirdPartyLogin: true, hasSignInWithApple: false },
+  },
+  {
+    file: '05-google-login-with-siwa.ipa',
+    note: 'Google + Sign in with Apple',
+    expect: 'Pass · 4.8',
+    flags: { hasThirdPartyLogin: true, hasSignInWithApple: true },
+  },
+  {
+    file: '06-external-payments-stripe.ipa',
+    note: 'Stripe/PayPal strings',
+    expect: 'Fail · payments',
+    flags: { hasExternalPayments: true, hasIap: false },
+  },
+  { file: '07-iap-storekit-ok.ipa', note: 'StoreKit IAP', expect: 'Pass w/ IAP flag', flags: { hasIap: true } },
+  {
+    file: '08-kids-category-ads.ipa',
+    note: 'Kids + ad/payment SDKs',
+    expect: 'Warn/Fail · kids',
+    flags: { kidsCategory: true },
+  },
+  { file: '09-ugc-social.ipa', note: 'UGC social app', expect: 'Warn · 1.2', flags: { hasUgc: true } },
+  { file: '10-objectionable-strings.ipa', note: 'Adult keyword hits', expect: 'Warn · 1.1' },
+  { file: '11-background-voip.ipa', note: 'voip/audio/location modes', expect: 'Info · 2.5.4' },
+  { file: '12-att-tracking.ipa', note: 'ATT tracking string', expect: 'Info · ATT' },
+  { file: '13-camera-mic-permissions.ipa', note: 'Camera/mic usage strings', expect: 'Pass · permissions' },
+  { file: '14-private-api-hints.ipa', note: 'Private API heuristics', expect: 'Warn · 2.5.1' },
+  { file: '15-incomplete-not-an-app.zip', note: 'Not a real IPA', expect: 'Warn · structure' },
+  { file: '16-uiwebview-old-sdk.ipa', note: 'UIWebView + iOS 17 SDK', expect: 'Fail · ITMS-90809 · SDK' },
+  { file: '17-undeclared-reason-apis.ipa', note: 'UserDefaults/camera w/o declarations', expect: 'Fail · ITMS-91053 · 90683' },
+  { file: '18-dev-signed.ipa', note: 'Development-signed IPA', expect: 'Fail · signing' },
+  { file: '19-weak-purpose-strings.ipa', note: 'Vague strings, ATS off, iPad', expect: 'Fail · 5.1.1 · 90474' },
+  { file: '20-sdk-missing-manifest.ipa', note: 'FirebaseCore w/o manifest', expect: 'Fail · ITMS-91061' },
+];

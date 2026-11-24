@@ -1,0 +1,138 @@
+export type CheckStatus = 'pass' | 'warn' | 'fail' | 'info';
+
+export type GuidelineSection =
+  | 'safety'
+  | 'performance'
+  | 'business'
+  | 'design'
+  | 'legal';
+
+export type CheckResult = {
+  id: string;
+  section: GuidelineSection;
+  guideline: string;
+  title: string;
+  status: CheckStatus;
+  detail: string;
+  automatable: 'full' | 'partial' | 'human';
+};
+
+export type SubmissionMeta = {
+  appName: string;
+  bundleId?: string;
+  category: string;
+  ageRating: string;
+  hasLogin: boolean;
+  demoAccount?: string;
+  demoPassword?: string;
+  supportUrl?: string;
+  hasUgc: boolean;
+  kidsCategory: boolean;
+  hasIap: boolean;
+  hasExternalPayments: boolean;
+  hasThirdPartyLogin: boolean;
+  hasSignInWithApple: boolean;
+  medicalClaims: boolean;
+  cryptoFeatures: boolean;
+};
+
+export type BundleInfo = {
+  bundleId?: string;
+  displayName?: string;
+  version?: string;
+  build?: string;
+  minOS?: string;
+  executable?: string;
+  sdkVersion?: string;
+  xcodeVersion?: string;
+  deviceFamily: number[];
+  requiresFullScreen: boolean;
+  orientationsIpad: string[];
+  iconName?: string;
+  hasPrimaryIcon: boolean;
+  hasLaunchScreen: boolean;
+  encryptionExempt?: boolean;
+  atsArbitraryLoads: boolean;
+  queriesSchemesCount: number;
+  usageStrings: Record<string, string>;
+};
+
+export type PrivacyManifest = {
+  bundle: string;
+  tracking?: boolean;
+  trackingDomains: string[];
+  apiCategories: string[];
+  collectedDataTypes: string[];
+};
+
+export type Provisioning = {
+  name?: string;
+  teamName?: string;
+  teamId?: string;
+  expiration?: string;
+  kind: 'development' | 'ad-hoc' | 'app-store' | 'enterprise' | 'unknown';
+  getTaskAllow: boolean;
+  apsEnvironment?: string;
+  entitlements: string[];
+};
+
+export type SdkFinding = { name: string; listed: boolean; hasManifest: boolean; signed: boolean };
+
+export type BinaryFindings = {
+  fileName: string;
+  fileSizeBytes: number;
+  uncompressedBytes: number;
+  executableBytes?: number;
+  isZip: boolean;
+  archiveKind: 'ipa' | 'xcarchive' | 'zip' | 'unknown';
+  archiveInfo?: {
+    bundleId?: string;
+    version?: string;
+    build?: string;
+    signingIdentity?: string;
+    teamId?: string;
+    name?: string;
+  };
+  appBundles: string[];
+  hasInfoPlist: boolean;
+  info?: BundleInfo;
+  hasPrivacyManifest: boolean;
+  privacyManifests: PrivacyManifest[];
+  provisioning?: Provisioning;
+  sdks: SdkFinding[];
+  /** Purpose-string keys required by API symbols found in the main app binary. */
+  apiUsage: { key: string; label: string; symbol: string; present: boolean; severity: 'fail' | 'warn' }[];
+  /** Required-reason API use per bundle, with whether that bundle's manifest declares it. */
+  requiredReasonApis: { bundle: string; category: string; label: string; symbol: string; declared: boolean }[];
+  usageDescriptionKeys: string[];
+  missingUsageHints: string[];
+  backgroundModes: string[];
+  entitlementsHints: string[];
+  stringsHits: {
+    privateApiHints: string[];
+    deprecatedApiHints: string[];
+    paymentHints: string[];
+    loginSdkHints: string[];
+    secretHints: string[];
+    objectionableHints: string[];
+  };
+  scannedFiles: number;
+  parseNotes: string[];
+};
+
+export type AnalyzeResponse = {
+  ok: boolean;
+  error?: string;
+  reviewId?: string;
+  meta: SubmissionMeta;
+  binary: BinaryFindings | null;
+  checks: CheckResult[];
+  summary: {
+    pass: number;
+    warn: number;
+    fail: number;
+    info: number;
+    score: number;
+    verdict: 'ready' | 'needs-attention' | 'likely-reject';
+  };
+};

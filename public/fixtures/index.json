@@ -1,0 +1,125 @@
+{
+  "count": 20,
+  "fixtures": [
+    {
+      "file": "01-clean-pass.ipa",
+      "note": "Clean baseline",
+      "size": 1314,
+      "url": "/fixtures/01-clean-pass.ipa"
+    },
+    {
+      "file": "02-missing-privacy-manifest.ipa",
+      "note": "FAIL missing PrivacyInfo",
+      "size": 818,
+      "url": "/fixtures/02-missing-privacy-manifest.ipa"
+    },
+    {
+      "file": "03-hardcoded-secrets.ipa",
+      "note": "FAIL secrets",
+      "size": 1277,
+      "url": "/fixtures/03-hardcoded-secrets.ipa"
+    },
+    {
+      "file": "04-google-login-no-siwa.ipa",
+      "note": "FAIL 4.8 without SIWA",
+      "size": 1263,
+      "url": "/fixtures/04-google-login-no-siwa.ipa"
+    },
+    {
+      "file": "05-google-login-with-siwa.ipa",
+      "note": "PASS 4.8",
+      "size": 1277,
+      "url": "/fixtures/05-google-login-with-siwa.ipa"
+    },
+    {
+      "file": "06-external-payments-stripe.ipa",
+      "note": "FAIL external payments",
+      "size": 1276,
+      "url": "/fixtures/06-external-payments-stripe.ipa"
+    },
+    {
+      "file": "07-iap-storekit-ok.ipa",
+      "note": "IAP StoreKit OK",
+      "size": 1283,
+      "url": "/fixtures/07-iap-storekit-ok.ipa"
+    },
+    {
+      "file": "08-kids-category-ads.ipa",
+      "note": "Kids + ads WARN",
+      "size": 1246,
+      "url": "/fixtures/08-kids-category-ads.ipa"
+    },
+    {
+      "file": "09-ugc-social.ipa",
+      "note": "UGC warn 1.2",
+      "size": 1284,
+      "url": "/fixtures/09-ugc-social.ipa"
+    },
+    {
+      "file": "10-objectionable-strings.ipa",
+      "note": "WARN 1.1 content",
+      "size": 1269,
+      "url": "/fixtures/10-objectionable-strings.ipa"
+    },
+    {
+      "file": "11-background-voip.ipa",
+      "note": "Background modes INFO",
+      "size": 1283,
+      "url": "/fixtures/11-background-voip.ipa"
+    },
+    {
+      "file": "12-att-tracking.ipa",
+      "note": "ATT INFO",
+      "size": 1312,
+      "url": "/fixtures/12-att-tracking.ipa"
+    },
+    {
+      "file": "13-camera-mic-permissions.ipa",
+      "note": "Usage strings PASS",
+      "size": 1323,
+      "url": "/fixtures/13-camera-mic-permissions.ipa"
+    },
+    {
+      "file": "14-private-api-hints.ipa",
+      "note": "WARN private API",
+      "size": 1284,
+      "url": "/fixtures/14-private-api-hints.ipa"
+    },
+    {
+      "file": "15-incomplete-not-an-app.zip",
+      "note": "Bad structure WARN",
+      "size": 239,
+      "url": "/fixtures/15-incomplete-not-an-app.zip"
+    },
+    {
+      "file": "16-uiwebview-old-sdk.ipa",
+      "note": "FAIL UIWebView + iOS 17 SDK",
+      "size": 1037,
+      "url": "/fixtures/16-uiwebview-old-sdk.ipa"
+    },
+    {
+      "file": "17-undeclared-reason-apis.ipa",
+      "note": "FAIL ITMS-91053 + 90683",
+      "size": 1076,
+      "url": "/fixtures/17-undeclared-reason-apis.ipa"
+    },
+    {
+      "file": "18-dev-signed.ipa",
+      "note": "FAIL development-signed IPA",
+      "size": 1570,
+      "url": "/fixtures/18-dev-signed.ipa"
+    },
+    {
+      "file": "19-weak-purpose-strings.ipa",
+      "note": "WARN/FAIL purpose strings, ATS, iPad",
+      "size": 1163,
+      "url": "/fixtures/19-weak-purpose-strings.ipa"
+    },
+    {
+      "file": "20-sdk-missing-manifest.ipa",
+      "note": "FAIL ITMS-91061 listed SDK",
+      "size": 2805,
+      "url": "/fixtures/20-sdk-missing-manifest.ipa"
+    }
+  ]
+}

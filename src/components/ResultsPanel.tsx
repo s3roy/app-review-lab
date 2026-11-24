@@ -1,0 +1,388 @@
+'use client';
+
+import {
+  Box,
+  Button,
+  Flex,
+  Grid,
+  HStack,
+  Table,
+  Tbody,
+  Td,
+  Text,
+  Th,
+  Thead,
+  Tr,
+  VStack,
+  useToast,
+} from '@chakra-ui/react';
+import { download, reviewNotes, toMarkdown, verdictLabel } from '@/lib/report-export';
+import { SECTION_META } from '@/lib/guidelines';
+import type { AnalyzeResponse, GuidelineSection } from '@/lib/types';
+import { StatusBadge } from './StatusBadge';
+
+const ORDER: GuidelineSection[] = [
+  'safety',
+  'performance',
+  'business',
+  'design',
+  'legal',
+];
+
+type Props = {
+  result: AnalyzeResponse;
+  onNew: () => void;
+};
+
+export function ResultsPanel({ result, onNew }: Props) {
+  const { summary, checks, binary, meta } = result;
+  const toast = useToast();
+  const link = result.reviewId && typeof window !== 'undefined' ? `${window.location.origin}/?r=${result.reviewId}` : undefined;
+  const slug = meta.appName.replace(/[^\w-]+/g, '-').toLowerCase() || 'report';
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: `${what} copied`, status: 'success', duration: 1500, position: 'bottom-right' });
+    } catch {
+      toast({ title: 'Clipboard blocked', status: 'error', duration: 2000, position: 'bottom-right' });
+    }
+  };
+  const verdictColor = summary.verdict === 'likely-reject' ? '#B91C1C' : summary.verdict === 'needs-attention' ? '#B45309' : '#047857';
+  const i = binary?.info;
+
+  return (
+    <Box>
+      <Flex
+        align={{ base: 'stretch', sm: 'flex-start' }}
+        justify="space-between"
+        gap={3}
+        mb={3}
+        flexDir={{ base: 'column', sm: 'row' }}
+      >
+        <Box>
+          <Text fontSize="15px" fontWeight="600" letterSpacing="-0.02em">
+            {meta.appName}
+          </Text>
+          <Text mt="2px" fontSize="12px" color="#6B7280" fontFamily="mono">
+            {meta.bundleId || 'No bundle ID'} · {meta.category} · {meta.ageRating}
+          </Text>
+          {meta.hasLogin && (
+            <Text mt="2px" fontSize="12px" color="#6B7280" fontFamily="mono">
+              Demo login: {meta.demoAccount || '—'} / {meta.demoPassword || '—'}
+            </Text>
+          )}
+        </Box>
+        <HStack spacing={2} flexWrap="wrap">
+          {link && (
+            <Button variant="outline" h="32px" onClick={() => copy(link, 'Share link')}>
+              Copy link
+            </Button>
+          )}
+          <Button variant="outline" h="32px" onClick={() => copy(reviewNotes(result), 'Review notes')}>
+            Review notes
+          </Button>
+          <Button variant="outline" h="32px" onClick={() => download(`${slug}-app-review.md`, toMarkdown(result, link))}>
+            .md
+          </Button>
+          <Button
+            variant="outline"
+            h="32px"
+            onClick={() => download(`${slug}-app-review.json`, JSON.stringify(result, null, 2), 'application/json')}
+          >
+            .json
+          </Button>
+          <Button variant="outline" h="32px" onClick={onNew}>
+            New submission
+          </Button>
+        </HStack>
+      </Flex>
+
+      <Grid
+        templateColumns={{ base: '1fr 1fr', md: 'repeat(5, 1fr)' }}
+        gap={0}
+        border="1px solid"
+        borderColor="#D1D5DB"
+        borderRadius="8px"
+        bg="white"
+        mb={3}
+        overflow="hidden"
+      >
+        <StatCell label="Score" value={`${summary.score}`} emphasis />
+        <StatCell label="Pass" value={String(summary.pass)} />
+        <StatCell label="Warn" value={String(summary.warn)} />
+        <StatCell label="Fail" value={String(summary.fail)} />
+        <StatCell label="Info" value={String(summary.info)} hideMobile />
+      </Grid>
+
+      <Text fontSize="13px" color="#525252" mb={5} lineHeight="1.5">
+        <Text as="span" fontWeight="700" color={verdictColor}>
+          {verdictLabel(summary.verdict)}.{' '}
+        </Text>
+        {summary.fail > 0
+          ? 'Hard fails would stop App Store Connect processing. Address fails before submitting to Apple.'
+          : summary.warn > 0
+            ? 'No hard fails. Warnings often still need human or device confirmation.'
+            : 'Automated gates look clear. Run live device QA before App Review.'}
+      </Text>
+
+      {binary && (
+        <Box
+          border="1px solid"
+          borderColor="#E5E5E5"
+          borderRadius="8px"
+          bg="white"
+          mb={4}
+          overflow="hidden"
+        >
+          <Box px={4} py={3} borderBottom="1px solid" borderColor="#E5E5E5">
+            <Text fontSize="12px" fontWeight="600">
+              Binary
+            </Text>
+          </Box>
+          <Grid templateColumns={{ base: '1fr', sm: '1fr 1fr' }} gap={0}>
+            <KeyVal k="File" v={`${binary.fileName} (${(binary.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB)`} />
+            <KeyVal k="Archive" v={binary.archiveKind === 'xcarchive' ? 'Xcode archive' : binary.archiveKind.toUpperCase()} />
+            {i && (
+              <>
+                <KeyVal k="Bundle ID" v={i.bundleId ?? '—'} />
+                <KeyVal k="Version" v={`${i.version ?? '?'} (${i.build ?? '?'}) · min iOS ${i.minOS ?? '?'}`} />
+                <KeyVal k="Built with" v={`iOS ${i.sdkVersion ?? '?'} SDK${i.xcodeVersion ? ` · DTXcode ${i.xcodeVersion}` : ''}`} />
+                <KeyVal k="Devices" v={i.deviceFamily.map((d) => (d === 1 ? 'iPhone' : d === 2 ? 'iPad' : `family ${d}`)).join(' + ')} />
+              </>
+            )}
+            {binary.provisioning && (
+              <KeyVal
+                k="Signing"
+                v={`${binary.provisioning.kind}${binary.provisioning.teamName ? ` · ${binary.provisioning.teamName}` : ''}`}
+                danger={binary.archiveKind === 'ipa' && binary.provisioning.kind !== 'app-store'}
+              />
+            )}
+            {binary.sdks.length > 0 && (
+              <KeyVal
+                k="Frameworks"
+                v={`${binary.sdks.length} · ${binary.sdks
+                  .slice(0, 8)
+                  .map((s) => s.name)
+                  .join(', ')}${binary.sdks.length > 8 ? '…' : ''}`}
+              />
+            )}
+            <KeyVal
+              k="Privacy manifests"
+              v={`${binary.privacyManifests.length} bundle(s) · ${binary.scannedFiles} file(s) scanned`}
+            />
+            {binary.archiveInfo && (
+              <KeyVal
+                k="Archive bundle"
+                v={[
+                  binary.archiveInfo.bundleId,
+                  binary.archiveInfo.version &&
+                    `v${binary.archiveInfo.version}${binary.archiveInfo.build ? ` (${binary.archiveInfo.build})` : ''}`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || '—'}
+              />
+            )}
+            <KeyVal
+              k="Privacy manifest"
+              v={binary.hasPrivacyManifest ? 'Present' : 'Missing'}
+              danger={!binary.hasPrivacyManifest}
+            />
+            <KeyVal k="Info.plist" v={binary.hasInfoPlist ? 'Found' : 'Not found'} />
+            <KeyVal
+              k="Usage strings"
+              v={
+                binary.usageDescriptionKeys.length
+                  ? binary.usageDescriptionKeys.join(', ')
+                  : 'None detected'
+              }
+            />
+          </Grid>
+          {binary.parseNotes.length > 0 && (
+            <Text px={4} py={3} fontSize="12px" color="#D97706" borderTop="1px solid" borderColor="#F5F5F5">
+              {binary.parseNotes.join(' · ')}
+            </Text>
+          )}
+        </Box>
+      )}
+
+      <VStack align="stretch" spacing={4}>
+        {ORDER.map((section) => {
+          const rows = checks.filter((c) => c.section === section);
+          const fails = rows.filter((r) => r.status === 'fail').length;
+          const warns = rows.filter((r) => r.status === 'warn').length;
+          return (
+            <Box
+              key={section}
+              border="1px solid"
+              borderColor="#E5E5E5"
+              borderRadius="8px"
+              bg="white"
+              overflow="hidden"
+            >
+              <Flex
+                px={4}
+                py={3}
+                borderBottom="1px solid"
+                borderColor="#E5E5E5"
+                justify="space-between"
+                align="center"
+                gap={3}
+              >
+                <Box>
+                  <Text fontSize="13px" fontWeight="600" letterSpacing="-0.01em">
+                    {SECTION_META[section].label}
+                  </Text>
+                  <Text fontSize="12px" color="#A3A3A3" mt="1px">
+                    {SECTION_META[section].blurb}
+                  </Text>
+                </Box>
+                <Text fontSize="12px" color="#737373" whiteSpace="nowrap">
+                  {fails ? `${fails} fail` : warns ? `${warns} warn` : `${rows.length} checks`}
+                </Text>
+              </Flex>
+              <Box overflowX="auto">
+                <Table size="sm" variant="simple">
+                  <Thead>
+                    <Tr>
+                      <Th
+                        w="72px"
+                        fontSize="11px"
+                        textTransform="none"
+                        letterSpacing="0"
+                        color="#A3A3A3"
+                        fontWeight="500"
+                        borderColor="#F5F5F5"
+                        py={2}
+                      >
+                        Status
+                      </Th>
+                      <Th
+                        fontSize="11px"
+                        textTransform="none"
+                        letterSpacing="0"
+                        color="#A3A3A3"
+                        fontWeight="500"
+                        borderColor="#F5F5F5"
+                        py={2}
+                      >
+                        Check
+                      </Th>
+                      <Th
+                        w="100px"
+                        fontSize="11px"
+                        textTransform="none"
+                        letterSpacing="0"
+                        color="#A3A3A3"
+                        fontWeight="500"
+                        borderColor="#F5F5F5"
+                        py={2}
+                        display={{ base: 'none', md: 'table-cell' }}
+                      >
+                        Guideline
+                      </Th>
+                    </Tr>
+                  </Thead>
+                  <Tbody>
+                    {rows.map((c) => (
+                      <Tr key={c.id} _hover={{ bg: '#FAFAFA' }}>
+                        <Td borderColor="#F5F5F5" py={3} verticalAlign="top">
+                          <StatusBadge status={c.status} />
+                        </Td>
+                        <Td borderColor="#F5F5F5" py={3} verticalAlign="top">
+                          <Text fontSize="13px" fontWeight="500" color="#171717">
+                            {c.title}
+                          </Text>
+                          <Text fontSize="12px" color="#737373" mt={1} lineHeight="1.45">
+                            {c.detail}
+                          </Text>
+                          <Text
+                            fontSize="11px"
+                            color="#A3A3A3"
+                            mt={1}
+                            fontFamily="mono"
+                            display={{ base: 'block', md: 'none' }}
+                          >
+                            {c.guideline} · {c.automatable}
+                          </Text>
+                        </Td>
+                        <Td
+                          borderColor="#F5F5F5"
+                          py={3}
+                          verticalAlign="top"
+                          display={{ base: 'none', md: 'table-cell' }}
+                        >
+                          <Text fontSize="11px" fontFamily="mono" color="#737373">
+                            {c.guideline}
+                          </Text>
+                          <Text fontSize="11px" color="#A3A3A3" mt={0.5}>
+                            {c.automatable}
+                          </Text>
+                        </Td>
+                      </Tr>
+                    ))}
+                  </Tbody>
+                </Table>
+              </Box>
+            </Box>
+          );
+        })}
+      </VStack>
+    </Box>
+  );
+}
+
+function StatCell({
+  label,
+  value,
+  emphasis,
+  hideMobile,
+}: {
+  label: string;
+  value: string;
+  emphasis?: boolean;
+  hideMobile?: boolean;
+}) {
+  return (
+    <Box
+      px={4}
+      py={3.5}
+      borderRight="1px solid"
+      borderColor="#E5E5E5"
+      display={hideMobile ? { base: 'none', md: 'block' } : 'block'}
+      _last={{ borderRight: 'none' }}
+    >
+      <Text fontSize="11px" color="#A3A3A3" mb={1}>
+        {label}
+      </Text>
+      <Text
+        fontSize={emphasis ? '22px' : '18px'}
+        fontWeight="600"
+        letterSpacing="-0.03em"
+        lineHeight="1"
+      >
+        {value}
+      </Text>
+    </Box>
+  );
+}
+
+function KeyVal({
+  k,
+  v,
+  danger,
+}: {
+  k: string;
+  v: string;
+  danger?: boolean;
+}) {
+  return (
+    <Box px={4} py={3} borderBottom="1px solid" borderColor="#F5F5F5">
+      <Text fontSize="11px" color="#A3A3A3" mb={0.5}>
+        {k}
+      </Text>
+      <Text fontSize="13px" color={danger ? '#DC2626' : '#171717'} wordBreak="break-word">
+        {v}
+      </Text>
+    </Box>
+  );
+}

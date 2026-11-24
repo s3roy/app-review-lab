@@ -1,0 +1,371 @@
+import type {
+  AnalyzeResponse,
+  BinaryFindings,
+  CheckResult,
+  SubmissionMeta,
+} from './types';
+import { binaryChecks } from './binary-checks';
+
+function add(
+  checks: CheckResult[],
+  partial: Omit<CheckResult, 'status'> & { status: CheckResult['status'] },
+) {
+  checks.push(partial);
+}
+
+export function runChecks(
+  meta: SubmissionMeta,
+  binary: BinaryFindings | null,
+): AnalyzeResponse {
+  const checks: CheckResult[] = [];
+
+  // —— Safety ——
+  add(checks, {
+    id: '1.5',
+    section: 'safety',
+    guideline: '1.5 Developer Information',
+    title: 'Support / contact URL',
+    status: meta.supportUrl?.startsWith('http') ? 'pass' : 'fail',
+    detail: meta.supportUrl?.startsWith('http')
+      ? `Support URL provided: ${meta.supportUrl}`
+      : 'Add a working Support URL with contact info before submission.',
+    automatable: 'full',
+  });
+
+  add(checks, {
+    id: '1.1',
+    section: 'safety',
+    guideline: '1.1 Objectionable Content',
+    title: 'Static content scan',
+    status: binary?.stringsHits.objectionableHints.length
+      ? 'warn'
+      : binary
+        ? 'pass'
+        : 'info',
+    detail: binary?.stringsHits.objectionableHints.length
+      ? `Flagged strings: ${binary.stringsHits.objectionableHints.join(', ')}. Human review required.`
+      : binary
+        ? 'No crude keyword hits in sampled binary strings.'
+        : 'Upload an IPA for string heuristics.',
+    automatable: 'partial',
+  });
+
+  add(checks, {
+    id: '1.2',
+    section: 'safety',
+    guideline: '1.2 User-Generated Content',
+    title: 'UGC safeguards declared',
+    status: !meta.hasUgc
+      ? 'pass'
+      : 'warn',
+    detail: meta.hasUgc
+      ? 'UGC app: confirm filter, report, block, and published contact are implemented (device/human check).'
+      : 'Not marked as UGC.',
+    automatable: 'partial',
+  });
+
+  add(checks, {
+    id: '1.3',
+    section: 'safety',
+    guideline: '1.3 Kids Category',
+    title: 'Kids Category restrictions',
+    status: !meta.kidsCategory
+      ? 'pass'
+      : binary?.stringsHits.paymentHints.some((h) =>
+            /stripe|paypal|braintree|revenuecat/i.test(h),
+          )
+        ? 'fail'
+        : 'warn',
+    detail: meta.kidsCategory
+      ? 'Kids Category: no third-party ads/analytics / no outbound links without parental gate. Verify on device.'
+      : 'Not in Kids Category.',
+    automatable: 'partial',
+  });
+
+  add(checks, {
+    id: '1.4.1',
+    section: 'safety',
+    guideline: '1.4.1 Physical Harm / Medical',
+    title: 'Medical claims',
+    status: meta.medicalClaims ? 'warn' : 'pass',
+    detail: meta.medicalClaims
+      ? 'Medical apps need accuracy disclosures and may need regulatory docs linked in review notes.'
+      : 'No medical claims declared.',
+    automatable: 'partial',
+  });
+
+  // —— Performance ——
+  add(checks, {
+    id: '2.1a',
+    section: 'performance',
+    guideline: '2.1 App Completeness',
+    title: 'Demo access for login apps',
+    status: !meta.hasLogin
+      ? 'pass'
+      : meta.demoAccount && meta.demoPassword
+        ? 'pass'
+        : 'fail',
+    detail: !meta.hasLogin
+      ? 'No login required.'
+      : meta.demoAccount && meta.demoPassword
+        ? 'Demo account provided for App Review.'
+        : 'Login apps must provide demo credentials or a full demo mode.',
+    automatable: 'full',
+  });
+
+  add(checks, {
+    id: '2.1-binary',
+    section: 'performance',
+    guideline: '2.1 App Completeness',
+    title: 'IPA / app bundle present',
+    status: !binary
+      ? 'info'
+      : binary.isZip && (binary.appBundles.length > 0 || binary.hasInfoPlist)
+        ? 'pass'
+        : binary.isZip
+          ? 'warn'
+          : 'fail',
+    detail: !binary
+      ? 'No binary uploaded — metadata-only review.'
+      : binary.appBundles.length
+        ? `Found app bundle(s): ${binary.appBundles.slice(0, 3).join(', ')}`
+        : binary.parseNotes.join(' ') || 'Archive structure looks incomplete.',
+    automatable: 'full',
+  });
+
+  add(checks, {
+    id: '2.3.7',
+    section: 'performance',
+    guideline: '2.3.7 Accurate Metadata',
+    title: 'App name length ≤ 30',
+    status: meta.appName.trim().length === 0
+      ? 'fail'
+      : meta.appName.trim().length <= 30
+        ? 'pass'
+        : 'fail',
+    detail: `Name is ${meta.appName.trim().length} characters.`,
+    automatable: 'full',
+  });
+
+  add(checks, {
+    id: '2.5.1',
+    section: 'performance',
+    guideline: '2.5.1 Public APIs',
+    title: 'Private API heuristics',
+    status: binary?.stringsHits.privateApiHints.length ? 'warn' : binary ? 'pass' : 'info',
+    detail: binary?.stringsHits.privateApiHints.length
+      ? `Possible private API strings: ${binary.stringsHits.privateApiHints.join(', ')}`
+      : binary
+        ? 'No common private-API string hits in sample.'
+        : 'Upload IPA to scan.',
+    automatable: 'full',
+  });
+
+  add(checks, {
+    id: '2.5.4',
+    section: 'performance',
+    guideline: '2.5.4 Background Modes',
+    title: 'Background modes declared',
+    status: binary
+      ? binary.backgroundModes.length
+        ? 'info'
+        : 'pass'
+      : 'info',
+    detail: binary?.backgroundModes.length
+      ? `UIBackgroundModes: ${binary.backgroundModes.join(', ')} — must match real use (VoIP, audio, location, etc.).`
+      : binary
+        ? 'No background modes found in Info.plist sample.'
+        : 'Upload IPA to inspect background modes.',
+    automatable: 'partial',
+  });
+
+  add(checks, {
+    id: '2.5.19',
+    section: 'performance',
+    guideline: '2.5.19 Hidden Features',
+    title: 'Undocumented / dormant features',
+    status: 'warn',
+    detail: 'Cannot fully prove absence of hidden features statically — needs live review notes + device walkthrough.',
+    automatable: 'partial',
+  });
+
+  // —— Business ——
+  const hasStoreKit = !!binary?.stringsHits.paymentHints.some((h) =>
+    /StoreKit|SKPayment/i.test(h),
+  );
+  const hasExternalPay = meta.hasExternalPayments ||
+    !!binary?.stringsHits.paymentHints.some((h) =>
+      /stripe|paypal|braintree/i.test(h),
+    );
+
+  add(checks, {
+    id: '3.1.1',
+    section: 'business',
+    guideline: '3.1.1 In-App Purchase',
+    title: 'Digital unlocks use IAP',
+    status: meta.hasIap
+      ? hasExternalPay
+        ? 'warn'
+        : 'pass'
+      : hasExternalPay
+        ? 'fail'
+        : 'pass',
+    detail: meta.hasIap
+      ? hasExternalPay
+        ? 'IAP declared but external payment SDKs/links also detected — verify 3.1.1(a) / US exceptions.'
+        : hasStoreKit
+          ? 'StoreKit signals present with IAP declared.'
+          : 'IAP declared — confirm products are reviewable in-app.'
+      : hasExternalPay
+        ? 'External payment signals without IAP — reject unless reader/physical goods/enterprise exception.'
+        : 'No IAP / external pay signals from form + scan.',
+    automatable: 'partial',
+  });
+
+  add(checks, {
+    id: '3.1.5',
+    section: 'business',
+    guideline: '3.1.5 Cryptocurrencies',
+    title: 'Crypto features',
+    status: meta.cryptoFeatures ? 'warn' : 'pass',
+    detail: meta.cryptoFeatures
+      ? 'Crypto apps need org enrollment, licensing for exchanges, no on-device mining.'
+      : 'No crypto features declared.',
+    automatable: 'partial',
+  });
+
+  // —— Design ——
+  add(checks, {
+    id: '4.2',
+    section: 'design',
+    guideline: '4.2 Minimum Functionality',
+    title: 'App-like utility',
+    status: 'warn',
+    detail: 'Needs human/device judgment: not a thin website wrapper, has lasting utility.',
+    automatable: 'human',
+  });
+
+  const loginSdks = binary?.stringsHits.loginSdkHints ?? [];
+  const hasThirdPartyLogin =
+    meta.hasThirdPartyLogin ||
+    loginSdks.some((h) => /FBSDK|GoogleSignIn|GIDSignIn/i.test(h));
+  const hasSiwa =
+    meta.hasSignInWithApple ||
+    !!binary?.provisioning?.entitlements.includes('com.apple.developer.applesignin') ||
+    loginSdks.some((h) => /ASAuthorizationAppleID|SignInWithApple/i.test(h));
+
+  add(checks, {
+    id: '4.8',
+    section: 'design',
+    guideline: '4.8 Login Services',
+    title: 'Sign in with Apple',
+    status: !hasThirdPartyLogin
+      ? 'pass'
+      : hasSiwa
+        ? 'pass'
+        : 'fail',
+    detail: !hasThirdPartyLogin
+      ? 'No third-party social login detected/declared.'
+      : hasSiwa
+        ? 'Third-party login + Sign in with Apple present/declared.'
+        : 'Third-party login without equivalent Sign in with Apple — common rejection.',
+    automatable: 'full',
+  });
+
+  add(checks, {
+    id: '4.1',
+    section: 'design',
+    guideline: '4.1 Copycats',
+    title: 'Impersonation / copycat',
+    status: 'info',
+    detail: 'Compare icon/name to existing apps manually or with similarity search (not run in this MVP).',
+    automatable: 'partial',
+  });
+
+  // —— Legal / Privacy ——
+  add(checks, {
+    id: '5.1-manifest',
+    section: 'legal',
+    guideline: '5.1 Privacy Manifest',
+    title: 'PrivacyInfo.xcprivacy',
+    status: !binary
+      ? 'info'
+      : binary.hasPrivacyManifest
+        ? 'pass'
+        : 'fail',
+    detail: !binary
+      ? 'Upload IPA to check for PrivacyInfo.xcprivacy.'
+      : binary.hasPrivacyManifest
+        ? 'Privacy manifest found in bundle.'
+        : 'Missing PrivacyInfo.xcprivacy — likely ITMS-91053 / related rejections.',
+    automatable: 'full',
+  });
+
+  add(checks, {
+    id: '5.1.1',
+    section: 'legal',
+    guideline: '5.1.1 Data Collection & Storage',
+    title: 'Permission usage strings',
+    status: !binary
+      ? 'info'
+      : binary.usageDescriptionKeys.length
+        ? 'pass'
+        : binary.hasInfoPlist
+          ? 'info'
+          : 'warn',
+    detail: !binary
+      ? 'Upload IPA to inspect usage description keys.'
+      : binary.usageDescriptionKeys.length
+        ? `Found: ${binary.usageDescriptionKeys.join(', ')}`
+        : 'No usage description keys found — OK if app uses no protected APIs; fail if camera/mic/etc. used without strings.',
+    automatable: 'full',
+  });
+
+  add(checks, {
+    id: '5.1-secrets',
+    section: 'legal',
+    guideline: '5.1 / Security',
+    title: 'Hardcoded secret heuristics',
+    status: binary?.stringsHits.secretHints.length ? 'fail' : binary ? 'pass' : 'info',
+    detail: binary?.stringsHits.secretHints.length
+      ? `Possible secrets in binary: ${binary.stringsHits.secretHints.join(', ')}`
+      : binary
+        ? 'No common secret prefixes in sampled strings.'
+        : 'Upload IPA to scan.',
+    automatable: 'full',
+  });
+
+  add(checks, {
+    id: '5.1.2',
+    section: 'legal',
+    guideline: '5.1.2 Tracking',
+    title: 'App Tracking Transparency',
+    status: binary?.usageDescriptionKeys.includes('NSUserTrackingUsageDescription')
+      ? 'info'
+      : 'pass',
+    detail: binary?.usageDescriptionKeys.includes('NSUserTrackingUsageDescription')
+      ? 'Tracking usage string present — must show ATT prompt before tracking.'
+      : 'No ATT usage string found (OK if not tracking).',
+    automatable: 'partial',
+  });
+
+  checks.push(...binaryChecks(binary));
+
+  const pass = checks.filter((c) => c.status === 'pass').length;
+  const warn = checks.filter((c) => c.status === 'warn').length;
+  const fail = checks.filter((c) => c.status === 'fail').length;
+  const info = checks.filter((c) => c.status === 'info').length;
+  const scored = pass + warn + fail;
+  const raw = scored === 0 ? 0 : Math.round(((pass + warn * 0.4) / scored) * 100);
+  // A single failed check is enough for a rejection, so never show a "green" score with fails.
+  const score = fail ? Math.min(raw, 69) : raw;
+  const verdict: AnalyzeResponse['summary']['verdict'] = fail ? 'likely-reject' : warn ? 'needs-attention' : 'ready';
+
+  return {
+    ok: true,
+    meta,
+    binary,
+    checks,
+    summary: { pass, warn, fail, info, score, verdict },
+  };
+}
