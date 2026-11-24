@@ -202,37 +202,34 @@ export function runChecks(
   });
 
   // —— Business ——
-  const hasStoreKit = !!binary?.stringsHits.paymentHints.some((h) =>
-    /StoreKit|SKPayment/i.test(h),
-  );
-  const hasExternalPay = meta.hasExternalPayments ||
-    !!binary?.stringsHits.paymentHints.some((h) =>
-      /stripe|paypal|braintree/i.test(h),
-    );
+  const pay = binary?.stringsHits.paymentHints ?? [];
+  const at = (h: string) => {
+    const locs = binary?.hitLocations?.[h];
+    return locs?.length ? `${h} (in ${locs.slice(0, 3).join(', ')}${locs.length > 3 ? ', …' : ''})` : h;
+  };
+  const externalSdk = pay.filter((h) => /stripe|paypal|braintree|razorpay/i.test(h));
+  const appleIap = pay.filter((h) => /StoreKit|SKPayment|RevenueCat/i.test(h));
+  const hasExternalPay = meta.hasExternalPayments || externalSdk.length > 0;
+  const why: string[] = [];
+  if (meta.hasExternalPayments) why.push('you ticked "External payments" in the form');
+  if (externalSdk.length) why.push(`external payment SDK strings in the binary: ${externalSdk.map(at).join('; ')}`);
+  const iapNote = appleIap.length
+    ? ` Apple IAP code found (StoreKit — this is Apple's own in-app purchase, not an external payment): ${appleIap.map(at).join('; ')}.`
+    : ' No Apple StoreKit code found.';
 
   add(checks, {
     id: '3.1.1',
     section: 'business',
     guideline: '3.1.1 In-App Purchase',
     title: 'Digital unlocks use IAP',
-    status: meta.hasIap
-      ? hasExternalPay
-        ? 'warn'
-        : 'pass'
-      : hasExternalPay
-        ? 'fail'
-        : 'pass',
-    detail: meta.hasIap
-      ? hasExternalPay
-        ? 'IAP declared but external payment SDKs/links also detected — verify 3.1.1(a) / US exceptions.'
-        : hasStoreKit
-          ? 'StoreKit signals present with IAP declared.'
-          : 'IAP declared — confirm products are reviewable in-app.'
-      : hasExternalPay
-        ? `External payment signals without IAP${
-            binary?.stringsHits.paymentHints.length ? ` (found: ${binary.stringsHits.paymentHints.join(', ')})` : ''
-          } — reject unless reader / physical goods / enterprise exception. If these strings come from an SDK you don't use for digital goods, tick IAP or ignore.`
-        : 'No IAP / external pay signals from form + scan.',
+    status: hasExternalPay ? (meta.hasIap ? 'warn' : 'fail') : 'pass',
+    detail: hasExternalPay
+      ? `Flagged because ${why.join(' and ')}.${meta.hasIap ? ' IAP is also ticked' : ' IAP is not ticked'}.${iapNote} ${
+          meta.hasIap
+            ? 'Selling digital goods outside IAP still needs a 3.1.1(a) / 3.1.3 exception.'
+            : 'Digital goods/subscriptions must use IAP — rejected unless reader app, physical goods/services, or another 3.1.3 exception. If you only sell via IAP, untick "External payments" and tick "In-App Purchase".'
+        }`
+      : `No external payments declared or detected.${iapNote}`,
     automatable: 'partial',
   });
 

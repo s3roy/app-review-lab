@@ -116,6 +116,8 @@ export type BinaryFindings = {
     secretHints: string[];
     objectionableHints: string[];
   };
+  /** Which files each matched string was found in (paths from the .app, max 5 per string). */
+  hitLocations?: Record<string, string[]>;
   scannedFiles: number;
   parseNotes: string[];
 };

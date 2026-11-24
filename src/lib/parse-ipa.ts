@@ -143,6 +143,7 @@ function emptyFindings(fileName: string, size: number): BinaryFindings {
       secretHints: [],
       objectionableHints: [],
     },
+    hitLocations: {},
     scannedFiles: 0,
     parseNotes: [],
   };
@@ -157,7 +158,7 @@ export function parseIpaBuffer(fileName: string, data: Buffer): BinaryFindings {
     f.isZip = true;
   } catch {
     f.parseNotes.push('Could not open as zip — ran string heuristics on raw bytes only.');
-    scanInto(f, data, true, true);
+    scanInto(f, data, true, true, fileName);
     return f;
   }
 
@@ -207,9 +208,9 @@ export function parseIpaBuffer(fileName: string, data: Buffer): BinaryFindings {
 
   if (!app) {
     f.parseNotes.push('No .app bundle found inside archive — upload a full .ipa or .xcarchive (zipped or as a folder).');
-    for (const { e } of entries.slice(0, 200)) {
+    for (const { e, name } of entries.slice(0, 200)) {
       const b = safeData(e);
-      if (b) scanInto(f, b, true, true);
+      if (b) scanInto(f, b, true, true, name);
     }
     return f;
   }
@@ -291,7 +292,7 @@ export function parseIpaBuffer(fileName: string, data: Buffer): BinaryFindings {
     budget -= size;
     f.scannedFiles++;
     if (isMain) f.executableBytes = size;
-    scanInto(f, buf, macho || isMain, !macho);
+    scanInto(f, buf, macho || isMain, !macho, name.slice(name.lastIndexOf('/', app.length - 1) + 1));
     if (!macho && !isMain) continue;
     const owner = bundleRootOf(name) ?? app;
     for (const rr of REQUIRED_REASON_APIS) {
@@ -336,9 +337,13 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function scanInto(f: BinaryFindings, buf: Buffer, code: boolean, text = !code) {
+function scanInto(f: BinaryFindings, buf: Buffer, code: boolean, text = !code, where = '?') {
   const add = (bucket: keyof BinaryFindings['stringsHits'], hits: string[]) => {
-    for (const h of hits) if (!f.stringsHits[bucket].includes(h)) f.stringsHits[bucket].push(h);
+    for (const h of hits) {
+      if (!f.stringsHits[bucket].includes(h)) f.stringsHits[bucket].push(h);
+      const locs = (f.hitLocations![h] ??= []);
+      if (locs.length < 5 && !locs.includes(where)) locs.push(where);
+    }
   };
   add('secretHints', findAll(buf, SECRET_HINTS));
   add('paymentHints', findAll(buf, PAYMENT_HINTS));
