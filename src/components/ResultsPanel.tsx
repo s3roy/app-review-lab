@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import {
   Box,
   Button,
@@ -32,9 +33,12 @@ const ORDER: GuidelineSection[] = [
 type Props = {
   result: AnalyzeResponse;
   onNew: () => void;
+  /** Present only when the page was opened with ?admin=<key>. */
+  adminKey?: string | null;
+  onReplace?: (r: AnalyzeResponse) => void;
 };
 
-export function ResultsPanel({ result, onNew }: Props) {
+export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
   const { summary, checks, binary, meta } = result;
   const toast = useToast();
   const link = result.reviewId && typeof window !== 'undefined' ? `${window.location.origin}/?r=${result.reviewId}` : undefined;
@@ -49,6 +53,22 @@ export function ResultsPanel({ result, onNew }: Props) {
   };
   const verdictColor = summary.verdict === 'likely-reject' ? '#B91C1C' : summary.verdict === 'needs-attention' ? '#B45309' : '#047857';
   const i = binary?.info;
+  const [rescanning, setRescanning] = useState(false);
+  const canAdmin = Boolean(adminKey && result.reviewId && result.binaryPath);
+  const rescan = async () => {
+    setRescanning(true);
+    try {
+      const res = await fetch(`/api/reports/${result.reviewId}/rescan`, { method: 'POST', headers: { 'x-admin-key': adminKey! } });
+      const j = (await res.json()) as AnalyzeResponse & { error?: string };
+      if (!res.ok) throw new Error(j.error || 'Re-scan failed');
+      onReplace?.(j);
+      toast({ title: `Re-scanned · score ${j.summary.score}`, status: 'success', duration: 2000, position: 'bottom-right' });
+    } catch (e) {
+      toast({ title: e instanceof Error ? e.message : 'Re-scan failed', status: 'error', position: 'bottom-right' });
+    } finally {
+      setRescanning(false);
+    }
+  };
 
   return (
     <Box>
@@ -73,6 +93,21 @@ export function ResultsPanel({ result, onNew }: Props) {
           )}
         </Box>
         <HStack spacing={2} flexWrap="wrap">
+          {canAdmin && (
+            <>
+              <Button
+                as="a"
+                variant="outline"
+                h="32px"
+                href={`/api/reports/${result.reviewId}/ipa?key=${encodeURIComponent(adminKey!)}`}
+              >
+                Download IPA
+              </Button>
+              <Button variant="outline" h="32px" isLoading={rescanning} onClick={rescan}>
+                Re-scan
+              </Button>
+            </>
+          )}
           {link && (
             <Button variant="outline" h="32px" onClick={() => copy(link, 'Share link')}>
               Copy link

@@ -133,6 +133,8 @@ export type AnalyzeResponse = {
   ok: boolean;
   error?: string;
   reviewId?: string;
+  /** Blob path of the stored IPA / archive (kept for admin download + re-scan). */
+  binaryPath?: string;
   meta: SubmissionMeta;
   binary: BinaryFindings | null;
   checks: CheckResult[];

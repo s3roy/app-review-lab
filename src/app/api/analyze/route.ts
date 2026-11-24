@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseIpaBuffer } from '@/lib/parse-ipa';
 import { runChecks } from '@/lib/run-checks';
-import { del, get } from '@vercel/blob';
-import { isUploadPath } from '@/lib/blob-server';
+import { analyzeStored, storeDirectUpload } from '@/lib/stored-binary';
 import { saveReport } from '@/lib/reports';
 import type { AnalyzeResponse, BinaryFindings, SubmissionMeta } from '@/lib/types';
 
@@ -43,27 +42,28 @@ export async function POST(req: NextRequest) {
     }
 
     let binary: BinaryFindings | null = null;
+    let binaryPath: string | undefined;
     const blobPath = String(form.get('blobPath') || '').trim() || null;
     if (blobPath) {
-      if (!isUploadPath(blobPath)) throw new Error('Bad upload path');
-      try {
-        const res = await get(blobPath, { access: 'private', useCache: false });
-        if (!res || res.statusCode !== 200) throw new Error('Upload not found');
-        const buf = Buffer.from(await new Response(res.stream).arrayBuffer());
-        binary = parseIpaBuffer(blobPath.split('/').pop() || 'upload.zip', buf);
-      } finally {
-        // Binaries are only needed for this one analysis.
-        await del(blobPath).catch((err) => console.error('blob delete failed', err));
-      }
+      // Uploaded straight to Blob by the browser — kept for download / re-scan.
+      binary = await analyzeStored(blobPath);
+      binaryPath = blobPath;
     } else {
       const file = form.get('ipa');
       if (file && typeof file !== 'string' && 'arrayBuffer' in file) {
         const buf = Buffer.from(await file.arrayBuffer());
-        if (buf.length > 0) binary = parseIpaBuffer(file.name || 'upload.ipa', buf);
+        if (buf.length > 0) {
+          binary = parseIpaBuffer(file.name || 'upload.ipa', buf);
+          binaryPath = await storeDirectUpload(file.name || 'upload.ipa', buf).catch((err) => {
+            console.error('direct upload store failed', err);
+            return undefined;
+          });
+        }
       }
     }
 
     const result: AnalyzeResponse = runChecks(meta, binary);
+    result.binaryPath = binaryPath;
     result.reviewId = await saveReport(result);
     return NextResponse.json(result);
   } catch (e) {

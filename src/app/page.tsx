@@ -21,6 +21,7 @@ type AdminRow = {
   verdict?: string;
   fail: number;
   warn: number;
+  hasBinary?: boolean;
 };
 
 function setQuery(key: string, value: string | null) {
@@ -39,6 +40,7 @@ export default function HomePage() {
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [recent, setRecent] = useState<Row[]>([]);
   const [all, setAll] = useState<Row[]>([]);
+  const [adminKey, setAdminKey] = useState<string | null>(null);
 
   const consumeFixture = useCallback(() => setPendingFixture(null), []);
 
@@ -66,6 +68,7 @@ export default function HomePage() {
     if (r) void openReport(r);
     const admin = params.get('admin');
     if (admin) {
+      setAdminKey(admin);
       fetch('/api/reports', { headers: { 'x-admin-key': admin } })
         .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Admin key rejected'))))
         .then((j: { reports: AdminRow[] }) =>
@@ -76,7 +79,7 @@ export default function HomePage() {
               score: x.score,
               verdict: x.verdict,
               at: x.createdAt,
-              sub: [x.bundleId, x.fileName, `${x.fail}F ${x.warn}W`].filter(Boolean).join(' · '),
+              sub: [x.hasBinary ? 'IPA stored' : null, x.bundleId, x.fileName, `${x.fail}F ${x.warn}W`].filter(Boolean).join(' · '),
             })),
           ),
         )
@@ -97,6 +100,8 @@ export default function HomePage() {
         {view === 'report' && result ? (
           <ResultsPanel
             result={result}
+            adminKey={adminKey}
+            onReplace={setResult}
             onNew={() => {
               setView('submit');
               setQuery('r', null);
