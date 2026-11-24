@@ -58,7 +58,10 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
   const rescan = async () => {
     setRescanning(true);
     try {
-      const res = await fetch(`/api/reports/${result.reviewId}/rescan`, { method: 'POST', headers: { 'x-admin-key': adminKey! } });
+      const res = await fetch(`/api/reports/${result.reviewId}/rescan`, {
+        method: 'POST',
+        headers: adminKey && adminKey !== 'public' ? { 'x-admin-key': adminKey } : {},
+      });
       const j = (await res.json()) as AnalyzeResponse & { error?: string };
       if (!res.ok) throw new Error(j.error || 'Re-scan failed');
       onReplace?.(j);
@@ -99,7 +102,7 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
                 as="a"
                 variant="outline"
                 h="32px"
-                href={`/api/reports/${result.reviewId}/ipa?key=${encodeURIComponent(adminKey!)}`}
+                href={`/api/reports/${result.reviewId}/ipa${adminKey && adminKey !== 'public' ? `?key=${encodeURIComponent(adminKey)}` : ''}`}
               >
                 Download IPA
               </Button>

@@ -66,11 +66,11 @@ export default function HomePage() {
     const params = new URLSearchParams(window.location.search);
     const r = params.get('r');
     if (r) void openReport(r);
-    const admin = params.get('admin');
-    if (admin) {
-      setAdminKey(admin);
-      fetch('/api/reports', { headers: { 'x-admin-key': admin } })
-        .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Admin key rejected'))))
+    const admin = params.get('admin') ?? '';
+    setAdminKey(admin || 'public');
+    {
+      fetch('/api/reports', { headers: admin ? { 'x-admin-key': admin } : {} })
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Could not load reviews'))))
         .then((j: { reports: AdminRow[] }) =>
           setAll(
             j.reports.map((x) => ({
@@ -123,7 +123,7 @@ export default function HomePage() {
               }}
             />
             <Box position={{ xl: 'sticky' }} top={{ xl: 3 }}>
-              <RecentPanel title="All reviews (admin)" blurb={`${all.length} most recent, every visitor`} rows={all} onOpen={openReport} />
+              <RecentPanel title="All reviews" blurb={`${all.length} most recent, every visitor`} rows={all} onOpen={openReport} />
               <RecentPanel title="Your recent reviews" blurb="Saved reports from this browser" rows={recent} onOpen={openReport} />
               <FixturesPanel
                 activeFile={activeFile}
