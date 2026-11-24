@@ -11,11 +11,13 @@ import {
   REQUIRED_REASON_APIS,
   SECRET_HINTS,
   BENIGN_URL_HOSTS,
+  CERT_HOST,
   PAYMENT_FLOW_WORDS,
   WEBVIEW_HINTS,
 } from './apple-rules';
 import { PaymentDetector, classifyUrl } from './payment-detect';
 import { RuleScanner } from './content-rules';
+import { ConfigScanner, namesFromLegalPage, namesFromPurposeStrings, type IdentityName } from './config-schema';
 import { isDict, parseMobileProvision, parsePlist, str, strArr, type PlistDict } from './plist';
 
 const USAGE_KEYS = [
@@ -168,6 +170,12 @@ const rules = (f: BinaryFindings) => {
   if (!r) RULES.set(f, (r = new RuleScanner()));
   return r;
 };
+const CONFIGS = new WeakMap<BinaryFindings, ConfigScanner>();
+const cfg = (f: BinaryFindings) => {
+  let c = CONFIGS.get(f);
+  if (!c) CONFIGS.set(f, (c = new ConfigScanner()));
+  return c;
+};
 const det = (f: BinaryFindings) => {
   let d = DETECTORS.get(f);
   if (!d) DETECTORS.set(f, (d = new PaymentDetector()));
@@ -188,10 +196,21 @@ function finishPayment(f: BinaryFindings) {
   const d = det(f);
   if (f.info?.queriesSchemes?.length) d.noteQueriedSchemes(f.info.queriesSchemes, 'Info.plist');
   for (const host of f.info?.atsExceptionDomains ?? []) d.noteHost(host.replace(/^\./, ''));
+  // Server-config flags: payment channel / web content feed 3.1.1, decoy / region feed the review-gate check
+  const flags = cfg(f).result().slice(0, 150);
+  f.configFlags = flags;
+  for (const fl of flags) {
+    if (fl.category === 'pay-channel') d.add('config-key', fl.name, 'server switch for payment provider / route', fl.strength, fl.files[0]!);
+    else if (fl.category === 'web-content') d.add('config-key', fl.name, 'server switch / URL for WebView content', fl.strength, fl.files[0]!);
+    else if (fl.category === 'decoy') d.add('gate', fl.name, 'server switch between decoy and real app', 'strong', fl.files[0]!);
+    else if (fl.category === 'region') d.add('gate', fl.name, 'region switch', 'medium', fl.files[0]!);
+  }
   f.paymentSignals = capPerKind(d.result(), 30);
   f.ruleHits = rules(f).result();
   const fromEntitlements = (f.associatedDomains ?? []).map((x) => x.replace(/^(applinks|webcredentials|activitycontinuation|appclips):/, '').replace(/^\*\./, '').split('?')[0]!);
-  f.webDomains = [...new Set([...fromEntitlements, ...(f.info?.atsExceptionDomains ?? []).map((h) => h.replace(/^\./, '')), ...d.hosts()])].slice(0, 40);
+  f.webDomains = [...new Set([...fromEntitlements, ...(f.info?.atsExceptionDomains ?? []).map((h) => h.replace(/^\./, '')), ...d.hosts()])]
+    .filter((h) => !BENIGN_URL_HOSTS.test(h) && !CERT_HOST.test(h) && !/^example\.|\.example$/.test(h))
+    .slice(0, 40);
 }
 
 /** Keep reports readable on huge apps: at most `n` signals of each kind (strongest first). */
@@ -203,6 +222,8 @@ function capPerKind<T extends { kind: string }>(xs: T[], n: number): T[] {
     return c <= n;
   });
 }
+
+const COMMON_SCREEN_WORDS = /^(User|Users|Login|Main|Home|Profile|Custom|Base|Chat|Chats|Video|Call|Calls|Log|Logs|Setting|Settings|Search|List|Detail|Details|Table|Collection|Image|Photo|Live|Stream|Gift|Gifts|Wallet|Payment|Message|Messages|Notification|Splash|Launch|Onboarding|Tab|Root|Common|Empty|Loading|Alert|Popup|Menu|Side|Top|Bottom|Header|Footer|Cell|Item|Card|Story|Feed|Post|Comment|Friend|Friends|Follow|Account|Edit|Create|New|Add|Select|Filter|Language|Country|Phone|Otp|Verify|Help|Support|About|Web|Game|Games|Rank|Level|Vip|Recharge|Coin|Coins)$/;
 
 function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
 
@@ -281,6 +302,24 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
     } else {
       f.parseNotes.push('Info.plist could not be parsed.');
     }
+  }
+
+  // Every name the build uses for itself — mismatches mean reused / decoy code
+  {
+    const names: IdentityName[] = [];
+    if (f.info?.displayName) names.push({ name: f.info.displayName, source: 'CFBundleDisplayName / CFBundleName' });
+    if (f.info) names.push(...namesFromPurposeStrings(f.info.usageStrings));
+    for (const { name } of entries) {
+      if (!name.startsWith(`${app}/`) || name.slice(app.length + 1).includes('.framework/')) continue;
+      if (!/\.(html?|txt|md)$/i.test(name) || !/(privacy|terms|eula|policy|tos|legal)/i.test(name)) continue;
+      const html = read(name)?.toString('utf8') ?? '';
+      names.push(...namesFromLegalPage(name, html));
+    }
+    for (const { name } of entries) {
+      const m = name.match(new RegExp(`^${escapeRe(app)}/(?:Base\\.lproj/)?([A-Z][a-z0-9]{2,20})[A-Z][A-Za-z0-9]*(?:ViewController|Controller|Cell|View)\\.nib$`));
+      if (m?.[1] && !COMMON_SCREEN_WORDS.test(m[1])) names.push({ name: m[1], source: `screen ${name.split('/').pop()}` });
+    }
+    f.identityNames = names.filter((n, i) => names.findIndex((x) => x.name.toLowerCase() === n.name.toLowerCase() && x.source === n.source) === i).slice(0, 30);
   }
 
   // Privacy manifests for every bundle (app, frameworks, extensions)
@@ -424,6 +463,7 @@ function scanInto(f: BinaryFindings, buf: Buffer, code: boolean, text = !code, w
   const scanChunk = (text: string) => {
     d.scanText(text, where);
     rs.scan(text, text.toLowerCase(), where);
+    if (!/\.(framework|appex|bundle)\//i.test(where)) cfg(f).scan(text, where);
   };
   const decoded = decodeTextResource(buf, where);
   if (decoded !== null) scanChunk(decoded);
@@ -437,8 +477,9 @@ function scanInto(f: BinaryFindings, buf: Buffer, code: boolean, text = !code, w
       let j = i + prefix.length;
       while (j < buf.length && j - i < 120 && URL_CHAR[buf[j]!] && buf[j] !== 0x3c) j++;
       pos = j;
-      const v = buf.toString('latin1', i, j);
-      if (/\.[a-z]{2,}/i.test(v)) {
+      // DER entitlements run straight into the next field — keep only prefix + valid host
+      const v = buf.toString('latin1', i, j).match(/^[a-z]+:(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(?=[^a-z]|$)/i)?.[0] ?? '';
+      if (v) {
         f.associatedDomains ??= [];
         if (!f.associatedDomains.includes(v)) f.associatedDomains.push(v);
       }

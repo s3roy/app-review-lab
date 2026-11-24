@@ -20,9 +20,15 @@ export type ContentRule = {
   needles: string[];
   re: RegExp;
   advice: string;
+  /** Extra filter on the matched text. */
+  accept?: (match: string) => boolean;
 };
 
-const r = (x: Omit<ContentRule, 're'> & { re: RegExp }): ContentRule => x;
+/** Wrap every rule in letter boundaries so "satta" never matches inside "assastat…". */
+const r = (x: ContentRule): ContentRule => ({
+  ...x,
+  re: new RegExp(`(?<![A-Za-z])(?:${x.re.source})(?![a-z])`, x.re.flags),
+});
 
 export const CONTENT_RULES: ContentRule[] = [
   // ——— Review evasion ———
@@ -157,6 +163,12 @@ export const CONTENT_RULES: ContentRule[] = [
     needles: ['localhost', '127.0.0.1', '10.0.2.2', '192.168.', 'ngrok', 'trycloudflare', 'loca.lt', 'staging', '-dev.', 'dev.', 'uat.', 'qa.'],
     re: /https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.\d+\.\d+|[\w.-]*(ngrok(-free)?\.(io|app|dev)|trycloudflare\.com|loca\.lt)|[\w-]*(staging|stage|dev|test|qa|uat)[\w-]*\.[\w.-]+\.[a-z]{2,})[^\s"'\x00]{0,60}/gi,
     advice: 'A release build pointing at localhost / staging / tunnels fails for App Review (2.1). Make sure production uses the live API.',
+    accept: (m) => {
+      const host = (m.match(/^https?:\/\/([^/?#:]+)/i)?.[1] ?? '').toLowerCase();
+      if (/^(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.)/.test(host) || /ngrok|trycloudflare|loca\.lt/.test(host)) return true;
+      if (/(googleapis|google|firebase|facebook|apple|adjust|livekit|tencent|qcloud|whyrtc|zego|amazonaws|cloudfront)\./.test(host)) return false;
+      return host.split('.').slice(0, -2).some((l) => /^(dev|staging|stage|test|qa|uat|sandbox)(\d*|-.+)$|-(dev|staging|stage|test|qa|uat)$/.test(l));
+    },
   }),
 
   // ——— Required things (presence) ———
@@ -252,6 +264,7 @@ export class RuleScanner {
       let m: RegExpExecArray | null;
       let n = 0;
       while ((m = rule.re.exec(text)) && n++ < 40) {
+        if (rule.accept && !rule.accept(m[0])) continue;
         const h = this.hits.get(rule.id) ?? { id: rule.id, samples: [], files: [] };
         this.hits.set(rule.id, h);
         const sample = context(text, m.index, m[0].length);

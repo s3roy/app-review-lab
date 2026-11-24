@@ -1,5 +1,5 @@
 {
-  "count": 24,
+  "count": 25,
   "fixtures": [
     {
       "file": "01-clean-pass.ipa",
@@ -144,6 +144,12 @@
       "note": "FAIL every content rule (talktime/live app)",
       "size": 1859,
       "url": "/fixtures/24-everything-risky.ipa"
+    },
+    {
+      "file": "25-server-decoy-config.ipa",
+      "note": "FAIL decoy switch + payment-route config + other app names",
+      "size": 1534,
+      "url": "/fixtures/25-server-decoy-config.ipa"
     }
   ]
 }

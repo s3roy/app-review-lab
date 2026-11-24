@@ -34,6 +34,14 @@ gateway SDKs (Razorpay, Cashfree, PayU, Paytm, PhonePe, Juspay, Stripe, PayPal, 
 Chinese / Hindi words (充值, 支付, 钻石, रिचार्ज), and review switches (`isAudit`, `webPaySwitch`, `pay_channel`, 审核).
 The report also lists the app's own web domains (URLs, ATS exceptions, Associated Domains).
 
+### Server-driven config schemas (`src/lib/config-schema.ts`)
+
+Flag names compiled into the app (`_showRealApp`, `use_razorpay`, `livestreamWebViewBaseUrl`) are split into
+words and classified by meaning: decoy / real-app switches, payment-channel switches, WebView content,
+virtual currency, cash-out, betting, random chat, pay-to-unlock, region switches. The build's own names
+(bundle name, purpose strings, bundled privacy/terms pages, screen prefixes) are compared to catch reused or
+decoy builds and privacy policies written for another app.
+
 ### Content rules (`src/lib/content-rules.ts`)
 
 Reviewer / region detection (IP-geo APIs, Cupertino timezone, Apple 17.0.0.0/8), hot-patching (JSPatch,
@@ -63,7 +71,7 @@ Rule data lives in `src/lib/apple-rules.ts`; binary checks in `src/lib/binary-ch
 
 ## Fixtures
 
-`python3 scripts/make-fixtures.py` regenerates the 24 sample IPAs in `public/fixtures/`, one per check.
+`python3 scripts/make-fixtures.py` regenerates the 25 sample IPAs in `public/fixtures/`, one per check.
 
 ## Not Apple
 

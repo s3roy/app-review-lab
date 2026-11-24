@@ -150,6 +150,15 @@ NEW = {
             '"k" = "Verify with Aadhaar and PAN card";',
         ])).encode('utf-16-le'),
     }),
+    '25-server-decoy-config.ipa': ('FAIL decoy switch + payment-route config + other app names', lambda: {
+        'Payload/Kavo.app/Info.plist': base_info('Kavo', {'NSCameraUsageDescription': s('Allow Pixo to take your profile photo for your account.')}),
+        'Payload/Kavo.app/PrivacyInfo.xcprivacy': manifest(),
+        'Payload/Kavo.app/Kavo': b'\xcf\xfa\xed\xfe\x00WKWebView\x00' + b'\x00'.join(x.encode() for x in [
+            '_showFullApp', '_reviewMode', '_usePhonePe', '_useCashfree', 'payment_gateway', '_webviewBaseUrl', '_checkoutWebViewEnabled',
+            '_rupeeToCoin', '_coinBalance', '_vipPlan', '_minWithdrawAmount', '_betAmount', '_spinWheel', '_randomVideoCall', '_chatUnlockPrice',
+            '_isIdfaReadingEnabled', '_isSkanAttributionEnabled', 'SKStoreReviewController', 'requestReview']) + b'\x00',
+        'Payload/Kavo.app/MemoNotes-privacy-policy.html': '<html><head><title>MemoNotes Privacy Policy</title></head><body>Privacy</body></html>',
+    }),
 }
 
 if __name__ == '__main__':

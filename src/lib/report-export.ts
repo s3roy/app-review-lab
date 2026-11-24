@@ -32,6 +32,15 @@ export function toMarkdown(r: AnalyzeResponse, link?: string): string {
     if (b.provisioning) lines.push(`- Signing: ${b.provisioning.kind} · ${b.provisioning.name ?? ''}`);
     if (b.sdks.length) lines.push(`- Frameworks: ${b.sdks.map((s) => s.name).join(', ')}`);
     if (b.webDomains?.length) lines.push(`- Web domains: ${b.webDomains.join(', ')}`);
+    if (b.configFlags?.length) {
+      lines.push('', '### Server-controlled switches', '');
+      for (const cat of [...new Set(b.configFlags.map((f) => f.category))]) {
+        lines.push(`- **${cat}**: ${b.configFlags.filter((f) => f.category === cat).map((f) => `\`${f.name}\``).join(', ')}`);
+      }
+    }
+    if (b.identityNames && b.identityNames.length > 1) {
+      lines.push('', `- App names in build: ${[...new Set(b.identityNames.map((n) => n.name))].join(', ')}`);
+    }
     if (b.paymentSignals?.length) {
       lines.push('', '### Payment & review-switch signals', '');
       for (const x of b.paymentSignals) lines.push(`- **${x.strength}** \`${x.kind}\` \`${x.value}\` — ${x.why} (${x.files.join(', ')})`);

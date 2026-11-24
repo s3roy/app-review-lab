@@ -255,6 +255,43 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
               </Text>
             </Box>
           )}
+          {(binary.configFlags?.length ?? 0) > 0 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1.5} color="#B91C1C">
+                Server-controlled switches ({binary.configFlags!.length})
+              </Text>
+              <VStack align="stretch" spacing={1.5}>
+                {[...new Set(binary.configFlags!.map((f) => f.category))].map((cat) => (
+                  <Flex key={cat} gap={2} align="baseline">
+                    <Text fontSize="9px" fontWeight="700" textTransform="uppercase" px={1.5} borderRadius="3px" flexShrink={0} bg="#FEE2E2" color="#991B1B" minW="84px" textAlign="center">
+                      {cat}
+                    </Text>
+                    <Text fontSize="11px" fontFamily="mono" color="#111827" wordBreak="break-all">
+                      {binary.configFlags!
+                        .filter((f) => f.category === cat)
+                        .map((f) => (f.strength === 'strong' ? `${f.name}*` : f.name))
+                        .join(', ')}
+                    </Text>
+                  </Flex>
+                ))}
+              </VStack>
+              <Text fontSize="10px" color="#9CA3AF" mt={1.5}>
+                Flag / config names compiled into the app (* = strong). The server decides their values at runtime.
+              </Text>
+            </Box>
+          )}
+          {(binary.identityNames?.length ?? 0) > 1 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1}>
+                Names this build uses for itself
+              </Text>
+              <Text fontSize="11px" fontFamily="mono" color="#374151" wordBreak="break-all">
+                {[...new Set(binary.identityNames!.map((n) => n.name))]
+                  .map((nm) => `${nm} (${binary.identityNames!.filter((n) => n.name === nm).length}×)`)
+                  .join(' · ')}
+              </Text>
+            </Box>
+          )}
           {(binary.paymentSignals?.length ?? 0) > 0 && (
             <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
               <Text fontSize="12px" fontWeight="600" mb={1.5} color="#B91C1C">

@@ -3,7 +3,7 @@
  * not one URL, but domains, path fragments, encoded URLs, config keys, screen names,
  * JS-bridge callbacks, UPI/wallet schemes, gateway SDKs and review-gating switches.
  */
-import { BENIGN_URL_HOSTS, PAYMENT_GATEWAY_HOSTS } from './apple-rules';
+import { BENIGN_URL_HOSTS, CERT_HOST, KNOWN_TLD, PAYMENT_GATEWAY_HOSTS } from './apple-rules';
 
 export type SignalKind =
   | 'url' // full URL with a payment-looking path / query or gateway host
@@ -25,17 +25,15 @@ export type PaymentSignal = { kind: SignalKind; value: string; why: string; stre
 /** Words that, in a URL path or a name, almost always mean buying virtual currency / access. */
 const TOPUP = String.raw`talk-?time|re-?charge|first-?recharge|top-?up|wallet|coins?|gold-?coins?|diamonds?|gems?|beans|crystals?|vip|svip|noble|cashier|checkout|pay(?:ment)?s?|paynow|deposit|chongzhi|zhifu`;
 /** Weaker commerce words — only meaningful alongside a non-SDK domain. */
-const COMMERCE = String.raw`credits?|purchase|buy|order|plans?|pricing|packages?|bundles?|store|shop|mall|subscri(?:be|ption)|billing|invoice|membership`;
+const COMMERCE = String.raw`credits?|purchase|buy|order|plans?|pricing|store|shop|mall|subscri(?:be|ption)|billing|invoice|membership`;
 const QUERY_MONEY = /[?&](amount|amt|price|money|total|order_?id|orderno|txn_?id|txnid|transaction_?id|trade_?no|out_trade_no|product_?id|sku|plan_?id|package_?id|coin|coins|diamond|diamonds)=/i;
 
 const RE_TOPUP_SEG = new RegExp(String.raw`(?:^|[/._\-?#=&])(${TOPUP})(?=$|[/._\-?#=&0-9]|\.html?|\.php|\.jsp)`, 'i');
 const RE_COMMERCE_SEG = new RegExp(String.raw`(?:^|[/._\-?#=&])(${COMMERCE})(?=$|[/._\-?#=&0-9])`, 'i');
 
-/** Relative path literals: "/h5/recharge", "/api/v1/pay/create", "recharge.html". */
-const RE_PATH = new RegExp(
-  String.raw`(?<=[\x00"'\x60(,\s])(\/[A-Za-z0-9_\-./]{0,60}(?:${TOPUP})[A-Za-z0-9_\-./?=&]{0,60}|[A-Za-z0-9_\-]{0,30}(?:${TOPUP})[A-Za-z0-9_\-]{0,30}\.(?:html?|php|jsp|aspx))(?=[\x00"'\x60),\s])`,
-  'gi',
-);
+/** Relative path literals ("/h5/recharge", "/api/v1/pay/create", "recharge.html") — classified with word boundaries. */
+const RE_PATH = /(?:^|[\n"'\x60(,\s])(\/[A-Za-z0-9_\-./?=&]{2,120}|[A-Za-z0-9_\-]{2,60}\.(?:html?|php|jsp|aspx))(?=$|[\n"'\x60),\s])/g;
+const PATH_NOISE = /^\/(System|usr|Library|private|var|Users|opt|Applications|dev|proc|tmp|bin|sbin|etc)\b|\.(swift|m|mm|h|hpp|cpp|cc|c|kt|java|dart|proto|pb|plist|png|jpe?g|webp|json|car|nib|strings)$|^\/\//;
 
 /** Config keys / variables that hold a payment page. */
 const RE_CONFIG_KEY = new RegExp(
@@ -51,7 +49,7 @@ const RE_SCREEN = new RegExp(
 
 /** JS-bridge / callback names that tie a web checkout back to the app. */
 const RE_BRIDGE = new RegExp(
-  String.raw`(?<![A-Za-z0-9])((?:on|native|js|h5|web|app|do|go|to|open|call|start|invoke)_?(?:Pay|pay|Recharge|recharge|TopUp|topUp|topup|Purchase|purchase)_?(?:Success|Succeed|Result|Callback|Finish|Finished|Complete|Completed|Handler|Bridge|Done|Fail|Failed|Cancel)?|messageHandlers\.(?:pay|recharge|payment|purchase)\w*|(?:pay|recharge)(?:Success|Result|Callback|Handler|Bridge))(?![A-Za-z0-9])`,
+  String.raw`(?<![A-Za-z0-9])((?:on|native|js|h5|web|do|go|to|open|call|start|invoke)_?(?:Pay|pay|Recharge|recharge|TopUp|topUp|topup)_?(?:Success|Succeed|Result|Callback|Finish|Finished|Complete|Completed|Handler|Bridge|Done|Fail|Failed|Cancel)?|messageHandlers\.(?:pay|recharge|payment|purchase)\w*|(?:pay|recharge)(?:Success|Result|Callback|Handler|Bridge))(?![A-Za-z0-9])`,
   'g',
 );
 
@@ -65,14 +63,17 @@ const SCHEMES = ['upi://', 'phonepe://', 'paytmmp://', 'paytm://', 'tez://', 'gp
 const SCHEME_NAMES = /^(upi|phonepe|paytmmp|paytm|tez|gpay|bhim|credpay|cred|mobikwik|freecharge|amazonpay|ppe|navipay|supermoney)$/i;
 
 /** Native payment SDKs (framework names / ObjC classes / RN + Flutter module names). */
+/** Short brand names: only as a standalone word / class prefix — "useRazorpay" is a switch, not an SDK. */
+const RE_SDK_WORD = /(?<![A-Za-z_])((?:Razorpay|Easebuzz|CCAvenue|Instamojo|Cashfree|PhonePe|Paytm|PayU)(?:Checkout|SDK|Kit|PG|Core|Payment|Manager|Delegate)?)(?![a-z])/g;
+
 const SDK_NEEDLES: [string, string][] = [
-  ['Razorpay', 'Razorpay'], ['RazorpayCheckout', 'Razorpay'], ['react-native-razorpay', 'Razorpay (RN)'], ['razorpay_flutter', 'Razorpay (Flutter)'],
+  ['RazorpayCheckout', 'Razorpay'], ['react-native-razorpay', 'Razorpay (RN)'], ['razorpay_flutter', 'Razorpay (Flutter)'],
   ['CashfreePG', 'Cashfree'], ['CFPaymentGateway', 'Cashfree'], ['CashfreePGCoreSDK', 'Cashfree'], ['react-native-cashfree', 'Cashfree (RN)'], ['flutter_cashfree', 'Cashfree (Flutter)'],
   ['PayUCheckoutPro', 'PayU'], ['PayUIndia', 'PayU'], ['PayUBizCoreKit', 'PayU'],
   ['AppInvokeSDK', 'Paytm'], ['PaytmNativeSDK', 'Paytm'], ['paytm_allinonesdk', 'Paytm (Flutter)'],
   ['PhonePePayment', 'PhonePe'], ['PhonePeSDK', 'PhonePe'], ['PPPaymentSDK', 'PhonePe'],
   ['HyperSDK', 'Juspay'], ['JuspaySafe', 'Juspay'],
-  ['CCAvenue', 'CCAvenue'], ['Easebuzz', 'Easebuzz'], ['Instamojo', 'Instamojo'],
+  ['EasebuzzCheckout', 'Easebuzz'], ['PWECouponsSDK', 'Easebuzz'],
   ['StripePaymentSheet', 'Stripe'], ['STPPaymentHandler', 'Stripe'], ['StripeApplePay', 'Stripe'],
   ['BraintreeCore', 'Braintree'], ['PayPalCheckout', 'PayPal'], ['PayPalCheckoutSDK', 'PayPal'],
   ['AlipaySDK', 'Alipay'], ['WXApi', 'WeChat Pay'], ['WechatOpenSDK', 'WeChat Pay'],
@@ -135,7 +136,7 @@ export class PaymentDetector {
   }
 
   noteHost(host: string) {
-    if (!host || BENIGN_URL_HOSTS.test(host)) return;
+    if (!host || BENIGN_URL_HOSTS.test(host) || CERT_HOST.test(host) || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) || !KNOWN_TLD.test(host)) return;
     this.firstPartyHosts.set(host, (this.firstPartyHosts.get(host) ?? 0) + 1);
   }
 
@@ -162,7 +163,12 @@ export class PaymentDetector {
         if (!NOISE.test(v)) fn(v);
       }
     };
-    run(RE_PATH, (v) => this.add('path', v, 'relative payment path (URL built at runtime)', 'strong', where));
+    run(RE_PATH, (v) => {
+      if (PATH_NOISE.test(v) || (v.match(/\//g)?.length ?? 0) > 8) return;
+      const w = v.split('?')[0]!.match(RE_TOPUP_SEG)?.[1];
+      if (w) this.add('path', v, `relative path "${w}" (URL built at runtime)`, 'strong', where);
+    });
+    run(RE_SDK_WORD, (v) => this.add('sdk', v, 'payment SDK / provider name', /Checkout|SDK|Kit|PG|Core|Payment/.test(v) ? 'strong' : 'medium', where));
     run(RE_CONFIG_KEY, (v) =>
       this.add('config-key', v, 'config key for a payment page', new RegExp(`(${TOPUP})`, 'i').test(v) ? 'strong' : 'medium', where),
     );
@@ -179,8 +185,11 @@ export class PaymentDetector {
       const m = decoded.match(/(?:https?:\/\/|www\.)[^\s"'<>\x00]{3,200}/i);
       if (!m) return;
       const url = m[0].startsWith('www.') ? `https://${m[0]}` : m[0];
-      this.noteHost((url.match(/^[a-z]+:\/\/([^/?#:]+)/i)?.[1] ?? '').toLowerCase());
+      const host = (url.match(/^[a-z]+:\/\/([^/?#:]+)/i)?.[1] ?? '').toLowerCase();
+      if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) || !KNOWN_TLD.test(host) || BENIGN_URL_HOSTS.test(host) || CERT_HOST.test(host)) return;
       const c = classifyUrl(url);
+      if (!c && /\.(framework|bundle)\//.test(where)) return; // SDK config URLs are not the app hiding anything
+      this.noteHost(host);
       this.add('encoded-url', url, c ? `${how} → ${c.why}` : `${how} URL (hidden from plain-text scans)`, c ? 'strong' : 'medium', where);
     };
     for (const prefix of ['aHR0cHM6Ly', 'aHR0cDovL', 'd3d3L']) {

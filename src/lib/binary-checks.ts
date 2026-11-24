@@ -251,7 +251,11 @@ export function binaryChecks(b: BinaryFindings | null, meta?: SubmissionMeta): C
         : [
             strong.length ? `${strong.length} strong signal(s) across ${kinds.join(', ')}.` : `${pay.length} weak/medium signal(s).`,
             pay.slice(0, 8).map(fmt).join(' · ') + (pay.length > 8 ? ` · +${pay.length - 8} more (see list below)` : ''),
-            b.webDomains?.length ? `First-party domains: ${b.webDomains.slice(0, 8).join(', ')}.` : '',
+            b.webDomains?.length
+              ? `First-party domains: ${b.webDomains.slice(0, 8).join(', ')}.`
+              : pay.some((x) => x.kind === 'config-key' && /url|base|link/i.test(x.value))
+                ? 'No first-party domain is in the build — the WebView / checkout base URL comes from server config at runtime, so the reviewer only sees it if the server sends it.'
+                : '',
             webview.length ? `App embeds ${webview.join(', ')}.` : '',
             'Selling coins / talktime / gifts / VIP / subscriptions through a web page, UPI intent or gateway SDK inside the app is a 3.1.1 rejection (outside the US link-out exception); physical goods and real-world services are fine.',
             declared ? '' : 'Not declared under "External payments".',

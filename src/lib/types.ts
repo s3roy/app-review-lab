@@ -135,6 +135,10 @@ export type BinaryFindings = {
   }[];
   /** First-party web domains the app talks to / can load in a WebView (URLs, ATS exceptions, Associated Domains). */
   webDomains?: string[];
+  /** Server-driven config flags (payment channel, decoy/real app, currency, cash-out, betting…). */
+  configFlags?: { name: string; category: string; strength: 'strong' | 'medium'; files: string[] }[];
+  /** Names the build uses for itself (bundle name, purpose strings, legal pages, screens). */
+  identityNames?: { name: string; source: string }[];
   /** Content-rule matches (see content-rules.ts) with context samples and files. */
   ruleHits?: { id: string; samples: string[]; files: string[] }[];
   associatedDomains?: string[];

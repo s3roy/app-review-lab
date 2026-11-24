@@ -212,7 +212,7 @@ export function runChecks(
   const hasExternalPay = meta.hasExternalPayments || externalSdk.length > 0;
   const why: string[] = [];
   if (meta.hasExternalPayments) why.push('you ticked "External payments" in the form');
-  if (externalSdk.length) why.push(`external payment SDK strings in the binary: ${externalSdk.map(at).join('; ')}`);
+  if (externalSdk.length) why.push(`external payment provider names in the binary (SDK code or a switch such as useRazorpay): ${externalSdk.map(at).join('; ')}`);
   const iapNote = appleIap.length
     ? ` Apple IAP code found (StoreKit — this is Apple's own in-app purchase, not an external payment): ${appleIap.map(at).join('; ')}.`
     : ' No Apple StoreKit code found.';

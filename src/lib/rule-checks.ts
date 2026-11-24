@@ -1,4 +1,5 @@
 import { CONTENT_RULES } from './content-rules';
+import { sameApp } from './config-schema';
 import type { BinaryFindings, CheckResult, SubmissionMeta } from './types';
 
 const where = (files: string[]) => (files.length ? ` Found in ${files.slice(0, 3).join(', ')}${files.length > 3 ? ' …' : ''}.` : '');
@@ -12,6 +13,75 @@ export function ruleChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResul
   const strongPay = (b.paymentSignals ?? []).some((s) => s.kind !== 'gate' && s.strength === 'strong');
   const attString = b.usageDescriptionKeys.includes('NSUserTrackingUsageDescription');
   const appManifest = b.privacyManifests.find((p) => !/\.framework$/i.test(p.bundle));
+
+  // 0) Server-config flags: decoy app, virtual currency, and evidence for cash-out / betting / random chat
+  const flags = b.configFlags ?? [];
+  const byCat = (c: string) => flags.filter((f) => f.category === c);
+  const names = (xs: { name: string }[], n = 10) => xs.slice(0, n).map((x) => x.name).join(', ') + (xs.length > n ? ` +${xs.length - n}` : '');
+  const mergeInto = (ruleId: string, cats: string[]) => {
+    const extra = flags.filter((f) => cats.includes(f.category));
+    if (!extra.length) return;
+    const h = hits.get(ruleId) ?? { id: ruleId, samples: [], files: [] };
+    h.samples = [...h.samples, `server config: ${names(extra, 8)}`];
+    for (const f of extra) for (const w of f.files) if (!h.files.includes(w)) h.files.push(w);
+    hits.set(ruleId, h);
+  };
+  mergeInto('cash-out', ['cash-out']);
+  mergeInto('gambling', ['betting']);
+  mergeInto('stranger-chat', ['random-chat']);
+
+  const decoy = byCat('decoy');
+  const mainName = meta?.appName || b.info?.displayName || '';
+  const otherNames = (b.identityNames ?? []).filter((n) => mainName && !sameApp(n.name, mainName) && !(b.info?.displayName && sameApp(n.name, b.info.displayName)));
+  const legalOther = otherNames.filter((n) => /title|file name/.test(n.source));
+  if (decoy.length) {
+    const strong = decoy.filter((d) => d.strength === 'strong');
+    out.push({
+      id: '2.3.1-decoy',
+      section: 'performance',
+      guideline: '2.3.1 Hidden features · decoy app',
+      title: 'No server switch between a decoy and the real app',
+      status: strong.length || otherNames.length ? 'fail' : 'warn',
+      detail: `Server-config switches: ${names(decoy)} (in ${decoy[0]!.files[0]}).${
+        otherNames.length ? ` The build also names other apps: ${[...new Set(otherNames.map((n) => n.name))].join(', ')} (see identity check).` : ''
+      } Showing App Review one app and users another is the most serious violation — Apple removes the app and usually terminates the developer account (2.3.1, 5.6). Ship one experience; if a flag is for something innocent (maintenance mode, A/B test), explain it in review notes.`,
+      automatable: 'partial',
+    });
+  }
+  const grouped = [...new Set(otherNames.map((n) => n.name))].map((nm) => {
+    const src = otherNames.filter((n) => n.name === nm).map((n) => n.source);
+    return `"${nm}" (${src.length > 2 ? `${src.slice(0, 2).join(', ')} +${src.length - 2} more` : src.join(', ')})`;
+  });
+  if (otherNames.length) {
+    out.push({
+      id: '2.3.7-identity',
+      section: legalOther.length ? 'legal' : 'performance',
+      guideline: legalOther.length ? '5.1.1(i) Privacy policy names another app' : '2.3.7 / 2.3.1 Consistent app identity',
+      title: 'Build only refers to this app',
+      status: legalOther.length || decoy.length ? 'fail' : 'warn',
+      detail: `App is "${mainName}", but the build also calls itself: ${grouped.join(' · ')}. ${
+        legalOther.length ? 'The bundled privacy policy / terms are for a different app — the policy must describe this app. ' : ''
+      }Purpose strings naming another app are rejected under 5.1.1, and reused-template builds are rejected as spam / copycats (4.3).`,
+      automatable: 'partial',
+    });
+  }
+
+  const currency = [...byCat('currency'), ...byCat('unlock')];
+  if (currency.length) {
+    const payChannel = byCat('pay-channel');
+    const storeKitPay = b.stringsHits.paymentHints.some((h) => /StoreKit|SKPayment|RevenueCat/i.test(h));
+    out.push({
+      id: '3.1.1-currency',
+      section: 'business',
+      guideline: '3.1.1 Virtual currency',
+      title: 'Coins / talktime / unlocks sold only via IAP',
+      status: payChannel.length || strongPay ? 'fail' : storeKitPay ? 'info' : 'warn',
+      detail: `Virtual-currency economy in server config: ${names(currency, 12)}.${
+        payChannel.length ? ` Payment route is switchable: ${names(payChannel)} — coins, talktime, unlocks and VIP must be bought with IAP, not Razorpay / UPI / web checkout.` : ''
+      }${storeKitPay ? ' StoreKit is present.' : ' No StoreKit purchase code found.'} Digital currency and pay-to-unlock features must use In-App Purchase (3.1.1).`,
+      automatable: 'partial',
+    });
+  }
 
   // 1) Every "flag" rule that matched becomes a check with samples + files
   for (const rule of CONTENT_RULES.filter((r) => r.mode === 'flag')) {
@@ -132,8 +202,22 @@ export function ruleChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResul
     });
   }
 
+  // 3b) Placeholder Associated Domains
+  const placeholder = (b.associatedDomains ?? []).filter((d) => /:(\*\.)?(example\.(com|org|net)|yourdomain\.com|domain\.com)$/i.test(d));
+  if (placeholder.length) {
+    out.push({
+      id: 'associated-domains',
+      section: 'performance',
+      guideline: '2.1 Associated Domains',
+      title: 'Associated Domains are real',
+      status: 'warn',
+      detail: `Entitlements still use a placeholder: ${placeholder.join(', ')}. Universal Links / password autofill will not work — set your real domain or remove the capability.`,
+      automatable: 'full',
+    });
+  }
+
   // 4) Cleartext first-party endpoints
-  const http = (b.webUrls ?? []).filter((u) => u.url.startsWith('http://'));
+  const http = (b.webUrls ?? []).filter((u) => u.url.startsWith('http://') && u.files.some((f) => !/\.(framework|bundle)\//.test(f)) && !/^http:\/\/(crl|ocsp|pki|certs?)\d*\./i.test(u.url));
   if (http.length) {
     out.push({
       id: 'cleartext-http',

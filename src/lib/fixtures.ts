@@ -60,5 +60,6 @@ export const FIXTURES: FixtureMeta[] = [
   { file: '21-webview-talktime.ipa', note: 'WebView talktime + Razorpay', expect: 'Fail · 3.1.1 web checkout' },
   { file: '22-hidden-web-payments.ipa', note: 'Web pay hidden 10 ways + isAudit', expect: 'Fail · 3.1.1 web · 2.3.1' },
   { file: '23-sdk-noise-clean.ipa', note: 'StoreKit/FB/Adjust plumbing only', expect: 'Pass · no false alarm' },
+  { file: '25-server-decoy-config.ipa', note: 'Decoy switch + payment-route config', expect: 'Fail · 2.3.1 decoy · identity' },
   { file: '24-everything-risky.ipa', note: 'Talktime/live app: every content rule', expect: 'Fail · many' },
 ];
