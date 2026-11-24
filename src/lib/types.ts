@@ -116,6 +116,13 @@ export type BinaryFindings = {
     secretHints: string[];
     objectionableHints: string[];
   };
+  /** Non-SDK web URLs found in binaries / bundles / plists (max 400). */
+  webUrls?: { url: string; files: string[] }[];
+  /** URLs that look like a checkout / top-up page, with why. */
+  paymentUrls?: { url: string; reason: string; files: string[] }[];
+  /** Bare top-up words (talktime, recharge…) — catches URLs assembled at runtime. */
+  paymentFlowWords?: { word: string; files: string[] }[];
+  webViewHints?: string[];
   /** Which files each matched string was found in (paths from the .app, max 5 per string). */
   hitLocations?: Record<string, string[]>;
   scannedFiles: number;

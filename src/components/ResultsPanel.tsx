@@ -207,6 +207,39 @@ export function ResultsPanel({ result, onNew }: Props) {
               }
             />
           </Grid>
+          {((binary.paymentUrls?.length ?? 0) > 0 || (binary.paymentFlowWords?.length ?? 0) > 0) && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1.5} color="#B91C1C">
+                Possible web payment pages
+              </Text>
+              <VStack align="stretch" spacing={1}>
+                {binary.paymentUrls?.map((u) => (
+                  <Text key={u.url} fontSize="11px" fontFamily="mono" color="#374151" wordBreak="break-all">
+                    {u.url} <Text as="span" color="#9CA3AF">· {u.reason} · {u.files.join(', ')}</Text>
+                  </Text>
+                ))}
+                {binary.paymentFlowWords?.map((w) => (
+                  <Text key={w.word} fontSize="11px" fontFamily="mono" color="#374151" wordBreak="break-all">
+                    &quot;{w.word}&quot; <Text as="span" color="#9CA3AF">· word · {w.files.join(', ')}</Text>
+                  </Text>
+                ))}
+              </VStack>
+            </Box>
+          )}
+          {(binary.webUrls?.length ?? 0) > 0 && (
+            <Box as="details" px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text as="summary" fontSize="12px" fontWeight="600" cursor="pointer">
+                All non-SDK URLs in the build ({binary.webUrls!.length})
+              </Text>
+              <VStack align="stretch" spacing={0.5} mt={2} maxH="260px" overflowY="auto">
+                {binary.webUrls!.map((u) => (
+                  <Text key={u.url} fontSize="11px" fontFamily="mono" color="#4B5563" wordBreak="break-all">
+                    {u.url} <Text as="span" color="#9CA3AF">· {u.files.join(', ')}</Text>
+                  </Text>
+                ))}
+              </VStack>
+            </Box>
+          )}
           {binary.parseNotes.length > 0 && (
             <Text px={4} py={3} fontSize="12px" color="#D97706" borderTop="1px solid" borderColor="#F5F5F5">
               {binary.parseNotes.join(' · ')}

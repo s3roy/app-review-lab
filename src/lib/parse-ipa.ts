@@ -10,6 +10,11 @@ import {
   PROTECTED_API_USAGE,
   REQUIRED_REASON_APIS,
   SECRET_HINTS,
+  PAYMENT_GATEWAY_HOSTS,
+  PAYMENT_PATH_WORDS,
+  BENIGN_URL_HOSTS,
+  PAYMENT_FLOW_WORDS,
+  WEBVIEW_HINTS,
 } from './apple-rules';
 import { isDict, parseMobileProvision, parsePlist, str, strArr, type PlistDict } from './plist';
 
@@ -144,6 +149,10 @@ function emptyFindings(fileName: string, size: number): BinaryFindings {
       objectionableHints: [],
     },
     hitLocations: {},
+    webUrls: [],
+    paymentUrls: [],
+    paymentFlowWords: [],
+    webViewHints: [],
     scannedFiles: 0,
     parseNotes: [],
   };
@@ -352,5 +361,73 @@ function scanInto(f: BinaryFindings, buf: Buffer, code: boolean, text = !code, w
   if (code) {
     add('privateApiHints', findAll(buf, PRIVATE_API_HINTS));
     add('deprecatedApiHints', findAll(buf, DEPRECATED_API_HINTS));
+    for (const h of findAll(buf, WEBVIEW_HINTS)) if (!f.webViewHints!.includes(h)) f.webViewHints!.push(h);
+  }
+  for (const w of PAYMENT_FLOW_WORDS) {
+    if (buf.indexOf(w, 0, 'latin1') === -1 && buf.indexOf(w.toUpperCase(), 0, 'latin1') === -1 && buf.indexOf(cap(w), 0, 'latin1') === -1) continue;
+    let row = f.paymentFlowWords!.find((x) => x.word === w);
+    if (!row) f.paymentFlowWords!.push((row = { word: w, files: [] }));
+    if (row.files.length < 5 && !row.files.includes(where)) row.files.push(where);
+  }
+  for (const url of extractUrls(buf)) noteUrl(f, url, where);
+}
+
+const cap = (w: string) => w[0]!.toUpperCase() + w.slice(1);
+
+// —— URL extraction (byte-level; no 100 MB string conversions) ——
+const URL_STARTS = ['https://', 'http://', 'www.', 'upi://'];
+const URL_CHAR = new Uint8Array(256);
+for (const c of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&*+,;=%") URL_CHAR[c.charCodeAt(0)] = 1;
+const MAX_URLS_PER_FILE = 3000;
+
+function extractUrls(buf: Buffer): string[] {
+  const out = new Set<string>();
+  for (const start of URL_STARTS) {
+    let pos = 0;
+    while (out.size < MAX_URLS_PER_FILE) {
+      const i = buf.indexOf(start, pos, 'latin1');
+      if (i === -1) break;
+      pos = i + start.length;
+      if (start === 'www.' && i >= 2 && buf[i - 1] === 0x2f && buf[i - 2] === 0x2f) continue; // already caught as http(s)://www.
+      let j = pos;
+      while (j < buf.length && j - i < 300 && URL_CHAR[buf[j]!]) j++;
+      let url = buf.toString('latin1', i, j).replace(/[.,;:!?*]+$/, '');
+      if (start === 'www.') url = `https://${url}`;
+      const host = hostOf(url);
+      if (start !== 'upi://' && (!host || !/\.[a-z]{2,}$/i.test(host))) continue;
+      out.add(url);
+      pos = j;
+    }
+  }
+  return [...out];
+}
+
+function hostOf(url: string): string {
+  const m = url.match(/^[a-z]+:\/\/([^/?#:]+)/i);
+  return (m?.[1] ?? '').toLowerCase();
+}
+
+function noteUrl(f: BinaryFindings, url: string, where: string) {
+  const host = hostOf(url);
+  const lower = url.toLowerCase();
+  const gateway = PAYMENT_GATEWAY_HOSTS.find((g) => lower.includes(g));
+  const benign = !gateway && BENIGN_URL_HOSTS.test(host);
+  if (benign) return;
+  const push = (list: { url: string; files: string[] }[], max: number) => {
+    let row = list.find((x) => x.url === url);
+    if (!row) {
+      if (list.length >= max) return;
+      list.push((row = { url, files: [] }));
+    }
+    if (row.files.length < 3 && !row.files.includes(where)) row.files.push(where);
+  };
+  push(f.webUrls!, 400);
+  const path = url.slice(url.indexOf(host) + host.length);
+  const word = path.match(PAYMENT_PATH_WORDS)?.[1];
+  if (gateway || word) {
+    const reason = gateway ? `payment gateway (${gateway})` : `path contains "${word}"`;
+    let row = f.paymentUrls!.find((x) => x.url === url);
+    if (!row && f.paymentUrls!.length < 100) f.paymentUrls!.push((row = { url, reason, files: [] }));
+    if (row && row.files.length < 3 && !row.files.includes(where)) row.files.push(where);
   }
 }

@@ -113,3 +113,24 @@ export function purposeStringProblem(value: string): string | null {
   if (/^(this )?app (needs|requires|wants|uses) (access to )?(your )?\w+\.?$/i.test(v)) return 'says what, not why';
   return null;
 }
+
+/** Payment gateways commonly loaded in a WebView checkout (India-heavy + global). */
+export const PAYMENT_GATEWAY_HOSTS = [
+  'razorpay.com', 'rzp.io', 'cashfree.com', 'payu.in', 'payumoney.com', 'paytm.com', 'paytm.in', 'phonepe.com',
+  'ccavenue.com', 'instamojo.com', 'juspay.in', 'billdesk.com', 'easebuzz.in', 'mobikwik.com', 'paypal.com',
+  'checkout.stripe.com', 'buy.stripe.com', 'stripe.com/pay', 'paddle.com', 'lemonsqueezy.com', 'gumroad.com',
+  'xsolla.com', 'pay.google.com', 'upi://',
+];
+
+/** Path / query words that usually mean "buy digital currency or access" when found on a web URL. */
+export const PAYMENT_PATH_WORDS =
+  /(talk-?time|recharge|top-?up|wallet|coins?|diamonds?|gems?|beans|gifts?|vip|premium|subscri(be|ption)|checkout|purchase|payment|pay(now)?|buy|deposit|order|plans?|pricing|billing|credits?)(\b|[/?#._-]|$)/i;
+
+/** Hosts that appear in nearly every app via SDKs — never payment pages. */
+export const BENIGN_URL_HOSTS =
+  /(^|\.)(apple\.com|icloud\.com|w3\.org|xmlsoap\.org|schemas?\.|facebook\.(com|net)|fb\.(com|gg|me)|fbcdn\.net|instagram\.com|google(apis|usercontent|tagmanager|-analytics|adservices|syndication)?\.com|gstatic\.com|doubleclick\.net|firebase(io|app)?\.com|firebaseinstallations|crashlytics\.com|app-measurement\.com|adjust\.(com|net|io)|adj\.st|github\.com|githubusercontent\.com|livekit\.io|tencent(cloud)?\.com|qcloud\.com|myqcloud\.com|trtc\.io|ffmpeg\.org|unicode\.org|openssl\.org|mozilla\.org|webrtc\.org|chromium\.org|example\.(com|org)|localhost|127\.0\.0\.1|lottiefiles\.com|cocoapods\.org|swift\.org|microsoft\.com)$/i;
+
+/** Bare words that signal a web top-up flow even when the URL is assembled at runtime (base host + path). */
+export const PAYMENT_FLOW_WORDS = ['talktime', 'talk-time', 'recharge', 'topup', 'top-up', 'buycoins', 'buy-coins', 'coinstore', 'coin-store', 'diamondstore'];
+/** Symbols that show the app embeds a web view. */
+export const WEBVIEW_HINTS = ['WKWebView', 'SFSafariViewController', 'RNCWebView', 'flutter_inappwebview', 'webview_flutter'];

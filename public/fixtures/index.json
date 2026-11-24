@@ -1,5 +1,5 @@
 {
-  "count": 20,
+  "count": 21,
   "fixtures": [
     {
       "file": "01-clean-pass.ipa",
@@ -120,6 +120,12 @@
       "note": "FAIL ITMS-91061 listed SDK",
       "size": 2805,
       "url": "/fixtures/20-sdk-missing-manifest.ipa"
+    },
+    {
+      "file": "21-webview-talktime.ipa",
+      "note": "FAIL WebView talktime / Razorpay checkout",
+      "size": 1370,
+      "url": "/fixtures/21-webview-talktime.ipa"
     }
   ]
 }

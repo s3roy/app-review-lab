@@ -57,4 +57,5 @@ export const FIXTURES: FixtureMeta[] = [
   { file: '18-dev-signed.ipa', note: 'Development-signed IPA', expect: 'Fail · signing' },
   { file: '19-weak-purpose-strings.ipa', note: 'Vague strings, ATS off, iPad', expect: 'Fail · 5.1.1 · 90474' },
   { file: '20-sdk-missing-manifest.ipa', note: 'FirebaseCore w/o manifest', expect: 'Fail · ITMS-91061' },
+  { file: '21-webview-talktime.ipa', note: 'WebView talktime + Razorpay', expect: 'Fail · 3.1.1 web checkout' },
 ];

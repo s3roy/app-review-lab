@@ -1,11 +1,11 @@
-import type { BinaryFindings, CheckResult } from './types';
+import type { BinaryFindings, CheckResult, SubmissionMeta } from './types';
 import { MIN_IOS_SDK_MAJOR, purposeStringProblem } from './apple-rules';
 
 const short = (cat: string) => cat.replace('NSPrivacyAccessedAPICategory', '');
 const list = (xs: string[], n = 6) => xs.slice(0, n).join(', ') + (xs.length > n ? ` +${xs.length - n} more` : '');
 
 /** Checks that need a parsed binary. Returns [] when no binary was uploaded. */
-export function binaryChecks(b: BinaryFindings | null): CheckResult[] {
+export function binaryChecks(b: BinaryFindings | null, meta?: SubmissionMeta): CheckResult[] {
   if (!b || !b.appBundles.length) return [];
   const out: CheckResult[] = [];
   const info = b.info;
@@ -220,6 +220,37 @@ export function binaryChecks(b: BinaryFindings | null): CheckResult[] {
       detail: problems.length
         ? problems.join(' · ')
         : `Tracking ${appManifest.tracking ? 'declared with domains' : 'not declared'}; ${appManifest.collectedDataTypes.length} collected data type(s) — must match your App Privacy "nutrition label".`,
+      automatable: 'partial',
+    });
+  }
+
+  // —— Web checkout / top-up pages loaded in a WebView (3.1.1) ——
+  {
+    const urls = b.paymentUrls ?? [];
+    const words = b.paymentFlowWords ?? [];
+    const webview = b.webViewHints ?? [];
+    const STRONG = /gateway|talk-?time|recharge|top-?up|wallet|coins?|diamonds?|gems?|beans|vip|checkout|payment|"pay|deposit|credits?/i;
+    const strong = urls.filter((u) => STRONG.test(u.reason));
+    const found = urls.length > 0 || words.length > 0;
+    const declared = Boolean(meta?.hasExternalPayments);
+    const fmt = (u: { url: string; files: string[] }) => `${u.url} (in ${u.files[0]}${u.files.length > 1 ? ` +${u.files.length - 1}` : ''})`;
+    out.push({
+      id: '3.1.1-web',
+      section: 'business',
+      guideline: '3.1.1 In-App Purchase · web checkout',
+      title: 'No WebView checkout for digital goods',
+      status: !found ? 'pass' : strong.length || words.length ? (declared ? 'warn' : 'fail') : 'warn',
+      detail: !found
+        ? `No payment-gateway, top-up or checkout URLs found${webview.length ? ` (app embeds ${webview.join(', ')})` : ''}. URLs fetched from your server at runtime cannot be seen here.`
+        : [
+            urls.length ? `Checkout-like URLs: ${urls.slice(0, 6).map(fmt).join(' · ')}${urls.length > 6 ? ` · +${urls.length - 6} more` : ''}.` : '',
+            words.length ? `Top-up words (URL may be built at runtime): ${words.map((w) => `"${w.word}" in ${w.files.join(', ')}`).join(' · ')}.` : '',
+            webview.length ? `App embeds ${webview.join(', ')}.` : 'No WebView class found — may open in Safari instead.',
+            'Selling coins, talktime, gifts, VIP or subscriptions through these pages inside the app is a 3.1.1 rejection outside the US link-out exception; physical goods / real-world services are fine.',
+            declared ? '' : 'Not declared under "External payments" — undeclared payment flows are treated as hidden features (2.3.1 / 5.6).',
+          ]
+            .filter(Boolean)
+            .join(' '),
       automatable: 'partial',
     });
   }

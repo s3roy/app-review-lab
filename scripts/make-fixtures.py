@@ -100,6 +100,13 @@ NEW = {
         'Payload/Fireapp.app/Frameworks/Alamofire.framework/PrivacyInfo.xcprivacy': manifest(),
         'Payload/Fireapp.app/Frameworks/Alamofire.framework/_CodeSignature/CodeResources': plist(''),
     }),
+    '21-webview-talktime.ipa': ('FAIL WebView talktime / Razorpay checkout', lambda: {
+        'Payload/TalkNow.app/Info.plist': base_info('TalkNow'),
+        'Payload/TalkNow.app/PrivacyInfo.xcprivacy': manifest(),
+        'Payload/TalkNow.app/TalkNow': b'\xcf\xfa\xed\xfe' + b'\x00WKWebView\x00https://www.omaza.in/talktime\x00'
+            b'https://graph.facebook.com/v18.0/me\x00https://api.razorpay.com/v1/checkout/embedded\x00http://www.apple.com/DTDs\x00',
+        'Payload/TalkNow.app/main.jsbundle': 'const BASE="www.omaza.in";fetch(BASE+"/api/user");open("https://www.omaza.in/recharge?amt=99");// talktime',
+    }),
 }
 
 if __name__ == '__main__':

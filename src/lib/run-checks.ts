@@ -360,7 +360,7 @@ export function runChecks(
     automatable: 'partial',
   });
 
-  checks.push(...binaryChecks(binary));
+  checks.push(...binaryChecks(binary, meta));
 
   const pass = checks.filter((c) => c.status === 'pass').length;
   const warn = checks.filter((c) => c.status === 'warn').length;
