@@ -5,7 +5,7 @@ import { runChecks } from '@/lib/run-checks';
 import { analyzeStored } from '@/lib/stored-binary';
 
 export const runtime = 'nodejs';
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 /** Admin: re-run the current checks on the stored IPA and overwrite the report (same id / link). */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {

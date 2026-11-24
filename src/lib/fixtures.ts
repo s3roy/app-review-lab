@@ -58,4 +58,7 @@ export const FIXTURES: FixtureMeta[] = [
   { file: '19-weak-purpose-strings.ipa', note: 'Vague strings, ATS off, iPad', expect: 'Fail · 5.1.1 · 90474' },
   { file: '20-sdk-missing-manifest.ipa', note: 'FirebaseCore w/o manifest', expect: 'Fail · ITMS-91061' },
   { file: '21-webview-talktime.ipa', note: 'WebView talktime + Razorpay', expect: 'Fail · 3.1.1 web checkout' },
+  { file: '22-hidden-web-payments.ipa', note: 'Web pay hidden 10 ways + isAudit', expect: 'Fail · 3.1.1 web · 2.3.1' },
+  { file: '23-sdk-noise-clean.ipa', note: 'StoreKit/FB/Adjust plumbing only', expect: 'Pass · no false alarm' },
+  { file: '24-everything-risky.ipa', note: 'Talktime/live app: every content rule', expect: 'Fail · many' },
 ];

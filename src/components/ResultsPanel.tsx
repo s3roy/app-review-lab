@@ -242,21 +242,46 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
               }
             />
           </Grid>
-          {((binary.paymentUrls?.length ?? 0) > 0 || (binary.paymentFlowWords?.length ?? 0) > 0) && (
+          {(binary.webDomains?.length ?? 0) > 0 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1}>
+                App&apos;s own web domains ({binary.webDomains!.length})
+              </Text>
+              <Text fontSize="11px" fontFamily="mono" color="#374151" wordBreak="break-all">
+                {binary.webDomains!.join(' · ')}
+              </Text>
+              <Text fontSize="10px" color="#9CA3AF" mt={1}>
+                Non-SDK hosts from URLs, ATS exceptions and Associated Domains — what the app can load in a WebView.
+              </Text>
+            </Box>
+          )}
+          {(binary.paymentSignals?.length ?? 0) > 0 && (
             <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
               <Text fontSize="12px" fontWeight="600" mb={1.5} color="#B91C1C">
-                Possible web payment pages
+                Payment &amp; review-switch signals ({binary.paymentSignals!.length})
               </Text>
-              <VStack align="stretch" spacing={1}>
-                {binary.paymentUrls?.map((u) => (
-                  <Text key={u.url} fontSize="11px" fontFamily="mono" color="#374151" wordBreak="break-all">
-                    {u.url} <Text as="span" color="#9CA3AF">· {u.reason} · {u.files.join(', ')}</Text>
-                  </Text>
-                ))}
-                {binary.paymentFlowWords?.map((w) => (
-                  <Text key={w.word} fontSize="11px" fontFamily="mono" color="#374151" wordBreak="break-all">
-                    &quot;{w.word}&quot; <Text as="span" color="#9CA3AF">· word · {w.files.join(', ')}</Text>
-                  </Text>
+              <VStack align="stretch" spacing={1} maxH="360px" overflowY="auto">
+                {binary.paymentSignals!.map((x) => (
+                  <Flex key={`${x.kind}|${x.value}`} gap={2} align="baseline">
+                    <Text
+                      fontSize="9px"
+                      fontWeight="700"
+                      textTransform="uppercase"
+                      px={1.5}
+                      borderRadius="3px"
+                      flexShrink={0}
+                      bg={x.strength === 'strong' ? '#FEE2E2' : '#FEF3C7'}
+                      color={x.strength === 'strong' ? '#991B1B' : '#92400E'}
+                    >
+                      {x.kind}
+                    </Text>
+                    <Text fontSize="11px" fontFamily="mono" color="#111827" wordBreak="break-all">
+                      {x.value}{' '}
+                      <Text as="span" color="#6B7280">
+                        · {x.why} · {x.files.join(', ')}
+                      </Text>
+                    </Text>
+                  </Flex>
                 ))}
               </VStack>
             </Box>

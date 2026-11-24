@@ -54,6 +54,8 @@ export type BundleInfo = {
   encryptionExempt?: boolean;
   atsArbitraryLoads: boolean;
   queriesSchemesCount: number;
+  queriesSchemes?: string[];
+  atsExceptionDomains?: string[];
   usageStrings: Record<string, string>;
 };
 
@@ -123,6 +125,19 @@ export type BinaryFindings = {
   /** Bare top-up words (talktime, recharge…) — catches URLs assembled at runtime. */
   paymentFlowWords?: { word: string; files: string[] }[];
   webViewHints?: string[];
+  /** Every web/alt-payment signal: URLs, paths, encoded URLs, config keys, screens, bridges, schemes, SDKs, review gates. */
+  paymentSignals?: {
+    kind: 'url' | 'path' | 'encoded-url' | 'config-key' | 'screen' | 'bridge' | 'scheme' | 'sdk' | 'gate' | 'word';
+    value: string;
+    why: string;
+    strength: 'strong' | 'medium' | 'weak';
+    files: string[];
+  }[];
+  /** First-party web domains the app talks to / can load in a WebView (URLs, ATS exceptions, Associated Domains). */
+  webDomains?: string[];
+  /** Content-rule matches (see content-rules.ts) with context samples and files. */
+  ruleHits?: { id: string; samples: string[]; files: string[] }[];
+  associatedDomains?: string[];
   /** Which files each matched string was found in (paths from the .app, max 5 per string). */
   hitLocations?: Record<string, string[]>;
   scannedFiles: number;

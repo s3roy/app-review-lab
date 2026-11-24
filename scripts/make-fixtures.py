@@ -10,6 +10,7 @@ REAL_KEYS = {  # what every real Xcode/Expo build has
     'DTPlatformVersion': '<string>26.0</string>',
     'DTXcode': '<string>2600</string>',
     'ITSAppUsesNonExemptEncryption': '<false/>',
+    'AppPrivacyPolicyURL': '<string>https://demo-apps.dev/privacy</string>',
 }
 
 def plist(body: str) -> str:
@@ -106,6 +107,48 @@ NEW = {
         'Payload/TalkNow.app/TalkNow': b'\xcf\xfa\xed\xfe' + b'\x00WKWebView\x00https://www.omaza.in/talktime\x00'
             b'https://graph.facebook.com/v18.0/me\x00https://api.razorpay.com/v1/checkout/embedded\x00http://www.apple.com/DTDs\x00',
         'Payload/TalkNow.app/main.jsbundle': 'const BASE="www.omaza.in";fetch(BASE+"/api/user");open("https://www.omaza.in/recharge?amt=99");// talktime',
+    }),
+    '22-hidden-web-payments.ipa': ('FAIL web pay in 10 disguises + review switch', lambda: {
+        'Payload/LiveZone.app/Info.plist': base_info('LiveZone', {
+            'LSApplicationQueriesSchemes': f'<array>{s("phonepe")}{s("paytmmp")}{s("tez")}{s("instagram")}</array>',
+            'NSAppTransportSecurity': f'<dict><key>NSExceptionDomains</key><dict><key>pay.livezone.app</key><dict/></dict></dict>',
+        }),
+        'Payload/LiveZone.app/PrivacyInfo.xcprivacy': manifest(),
+        'Payload/LiveZone.app/LiveZone': b'\xcf\xfa\xed\xfe\x00WKWebView\x00'
+            b'https://m.livezone.app/h5/first-recharge?amount=99&coin=500\x00'
+            b'/h5/cashier\x00rechargeH5Url\x00TopUpWebViewController\x00onPaySuccess\x00messageHandlers.recharge\x00'
+            b'isAudit\x00pay_channel\x00webPaySwitch\x00phonepe://pay\x00CashfreePG\x00applinks:livezone.app\x00'
+            + '充值'.encode() + b'\x00'
+            + __import__('base64').b64encode(b'https://pay.zenly.live/wallet') + b'\x00',
+        'Payload/LiveZone.app/main.jsbundle': 'const u="pupot/piv.xz//:sptth".split("").reverse().join("");const t="https%3A%2F%2Fshop.livezone.app%2Fbuy%3Fsku%3Dcoins_500";',
+    }),
+    '23-sdk-noise-clean.ipa': ('PASS common SDK payment plumbing (no false alarm)', lambda: {
+        'Payload/Plain.app/Info.plist': base_info('Plain'),
+        'Payload/Plain.app/PrivacyInfo.xcprivacy': manifest(),
+        'Payload/Plain.app/Plain': b'\xcf\xfa\xed\xfe\x00SKPaymentQueue\x00paymentQueue:updatedTransactions:\x00SKProductsRequest\x00StoreKit\x00'
+            b'https://graph.facebook.com/v18.0/payments\x00https://app.adjust.com/purchase\x00'
+            b'/Users/runner/work/Pods/FBSDKCoreKit/FBSDKPaymentObserver.m\x00FBSDKPaymentProductRequestor\x00'
+            b'PKPaymentAuthorizationViewController\x00https://firebase.google.com/docs\x00SKStoreReviewController\x00requestReview\x00isReviewPromptShown\x00',
+    }),
+    '24-everything-risky.ipa': ('FAIL every content rule (talktime/live app)', lambda: {
+        'Payload/HotLive.app/Info.plist': base_info('HotLive').replace('<key>AppPrivacyPolicyURL</key><string>https://demo-apps.dev/privacy</string>\n', ''),
+        'Payload/HotLive.app/PrivacyInfo.xcprivacy': manifest(),
+        'Payload/HotLive.app/HotLive': b'\xcf\xfa\xed\xfe\x00GIDSignIn\x00ASIdentifierManager\x00advertisingIdentifier\x00AppsFlyerLib\x00JPEngine\x00'
+            b'https://ipinfo.io/json\x00America/Los_Angeles\x00itms-services://?action=download-manifest&url=https://x.io/a.plist\x00'
+            b'http://api.hotlive.in/v1/login\x00https://api-staging.hotlive.in/v1\x00subscriptionPeriod\x00SKPaymentQueue\x00',
+        'Payload/HotLive.app/en.lproj/Localizable.strings': ('﻿' + '\n'.join([
+            '"a" = "Random video chat with strangers - 1v1 video call with hot girls";',
+            '"b" = "Spin the wheel and win the jackpot! Lucky gift box";',
+            '"c" = "Withdraw to bank instantly. Earn real money every day";',
+            '"d" = "Rate us 5 stars and get 100 free coins";',
+            '"e" = "Recharge on our website and save 20%";',
+            '"f" = "Also available on Google Play";',
+            '"g" = "Beta version - more features coming soon";',
+            '"h" = "Lorem ipsum dolor sit amet";',
+            '"i" = "Play Teen Patti and Rummy for real money";',
+            '"j" = "Instant loan approval, check your CIBIL";',
+            '"k" = "Verify with Aadhaar and PAN card";',
+        ])).encode('utf-16-le'),
     }),
 }
 

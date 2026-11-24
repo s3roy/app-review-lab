@@ -31,6 +31,11 @@ export function toMarkdown(r: AnalyzeResponse, link?: string): string {
     }
     if (b.provisioning) lines.push(`- Signing: ${b.provisioning.kind} · ${b.provisioning.name ?? ''}`);
     if (b.sdks.length) lines.push(`- Frameworks: ${b.sdks.map((s) => s.name).join(', ')}`);
+    if (b.webDomains?.length) lines.push(`- Web domains: ${b.webDomains.join(', ')}`);
+    if (b.paymentSignals?.length) {
+      lines.push('', '### Payment & review-switch signals', '');
+      for (const x of b.paymentSignals) lines.push(`- **${x.strength}** \`${x.kind}\` \`${x.value}\` — ${x.why} (${x.files.join(', ')})`);
+    }
     lines.push('');
   }
   for (const sec of ORDER) {

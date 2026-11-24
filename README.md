@@ -24,7 +24,27 @@ ITMS-90809 UIWebView · iOS 26 SDK requirement · ITMS-90060/90061 version forma
 ITMS-90474 iPad orientations · distribution signing / get-task-allow / expired profile · purpose-string quality (5.1.1) ·
 export compliance · ATS · tracking consistency · 4.8 Sign in with Apple · 3.1.1 IAP vs external payments · secrets · size.
 
-Rule data lives in `src/lib/apple-rules.ts`; binary checks in `src/lib/binary-checks.ts`.
+### Web / alternative payments & review evasion (`src/lib/payment-detect.ts`)
+
+Finds payment flows in any disguise, not one URL: checkout URLs on any domain (path / host / money query),
+relative paths built at runtime (`/h5/recharge`), base64 / percent-encoded / reversed URLs, config keys
+(`rechargeH5Url`), top-up screens (`TopUpWebViewController`), JS-bridge callbacks (`onPaySuccess`,
+`messageHandlers.recharge`), UPI / wallet schemes (`upi://`, `phonepe://`, `LSApplicationQueriesSchemes`),
+gateway SDKs (Razorpay, Cashfree, PayU, Paytm, PhonePe, Juspay, Stripe, PayPal, Alipay, WeChat Pay),
+Chinese / Hindi words (充值, 支付, 钻石, रिचार्ज), and review switches (`isAudit`, `webPaySwitch`, `pay_channel`, 审核).
+The report also lists the app's own web domains (URLs, ATS exceptions, Associated Domains).
+
+### Content rules (`src/lib/content-rules.ts`)
+
+Reviewer / region detection (IP-geo APIs, Cupertino timezone, Apple 17.0.0.0/8), hot-patching (JSPatch,
+MangoFix…), OTA JS updates, sideloading (`itms-services`, `.apk`), steering to web purchase, loot boxes,
+cash-out, incentivised ratings, loans, crypto mining, stranger / random video chat, sexual content,
+real-money gaming, KYC / Aadhaar, Android / Google Play mentions, beta / coming-soon, placeholder text,
+dev / staging endpoints, VPN, CallKit (China). Required-presence checks: account deletion, Restore
+Purchases, subscription terms, in-app privacy link, IDFA without ATT, ad SDKs vs Kids / manifest, cleartext
+HTTP, thin web wrapper. Every finding shows the matched text with context and the file it came from.
+
+Rule data lives in `src/lib/apple-rules.ts`; binary checks in `src/lib/binary-checks.ts` and `src/lib/rule-checks.ts`.
 
 ## Reports & admin
 
@@ -43,7 +63,7 @@ Rule data lives in `src/lib/apple-rules.ts`; binary checks in `src/lib/binary-ch
 
 ## Fixtures
 
-`python3 scripts/make-fixtures.py` regenerates the 20 sample IPAs in `public/fixtures/`, one per check.
+`python3 scripts/make-fixtures.py` regenerates the 24 sample IPAs in `public/fixtures/`, one per check.
 
 ## Not Apple
 

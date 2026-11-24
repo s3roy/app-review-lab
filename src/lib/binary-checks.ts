@@ -1,5 +1,6 @@
 import type { BinaryFindings, CheckResult, SubmissionMeta } from './types';
 import { MIN_IOS_SDK_MAJOR, purposeStringProblem } from './apple-rules';
+import { ruleChecks } from './rule-checks';
 
 const short = (cat: string) => cat.replace('NSPrivacyAccessedAPICategory', '');
 const list = (xs: string[], n = 6) => xs.slice(0, n).join(', ') + (xs.length > n ? ` +${xs.length - n} more` : '');
@@ -224,33 +225,51 @@ export function binaryChecks(b: BinaryFindings | null, meta?: SubmissionMeta): C
     });
   }
 
-  // —— Web checkout / top-up pages loaded in a WebView (3.1.1) ——
+  // —— Web / alternative payment flows (3.1.1) and review gating (2.3.1) ——
   {
-    const urls = b.paymentUrls ?? [];
-    const words = b.paymentFlowWords ?? [];
+    const sig = b.paymentSignals ?? [];
+    const pay = sig.filter((x) => x.kind !== 'gate');
+    const gates = sig.filter((x) => x.kind === 'gate');
+    const strong = pay.filter((x) => x.strength === 'strong');
     const webview = b.webViewHints ?? [];
-    const STRONG = /gateway|talk-?time|recharge|top-?up|wallet|coins?|diamonds?|gems?|beans|vip|checkout|payment|"pay|deposit|credits?/i;
-    const strong = urls.filter((u) => STRONG.test(u.reason));
-    const found = urls.length > 0 || words.length > 0;
     const declared = Boolean(meta?.hasExternalPayments);
-    const fmt = (u: { url: string; files: string[] }) => `${u.url} (in ${u.files[0]}${u.files.length > 1 ? ` +${u.files.length - 1}` : ''})`;
+    const LABEL: Record<string, string> = {
+      url: 'URL', path: 'path', 'encoded-url': 'hidden URL', 'config-key': 'config key', screen: 'screen',
+      bridge: 'JS bridge', scheme: 'UPI/wallet link', sdk: 'payment SDK', word: 'word', gate: 'switch',
+    };
+    const fmt = (x: { kind: string; value: string; why: string; files: string[] }) =>
+      `[${LABEL[x.kind] ?? x.kind}] ${x.value} — ${x.why} (in ${x.files[0]}${x.files.length > 1 ? ` +${x.files.length - 1}` : ''})`;
+    const kinds = [...new Set(strong.map((x) => LABEL[x.kind]))];
     out.push({
       id: '3.1.1-web',
       section: 'business',
-      guideline: '3.1.1 In-App Purchase · web checkout',
-      title: 'No WebView checkout for digital goods',
-      status: !found ? 'pass' : strong.length || words.length ? (declared ? 'warn' : 'fail') : 'warn',
-      detail: !found
-        ? `No payment-gateway, top-up or checkout URLs found${webview.length ? ` (app embeds ${webview.join(', ')})` : ''}. URLs fetched from your server at runtime cannot be seen here.`
+      guideline: '3.1.1 In-App Purchase · web / alt payments',
+      title: 'No WebView or third-party checkout for digital goods',
+      status: !pay.length ? 'pass' : strong.length ? (declared ? 'warn' : 'fail') : 'warn',
+      detail: !pay.length
+        ? `No payment URLs, paths, keys, screens, bridges, UPI links or gateway SDKs found${webview.length ? ` (app embeds ${webview.join(', ')})` : ''}. URLs your server sends at runtime cannot be seen here.`
         : [
-            urls.length ? `Checkout-like URLs: ${urls.slice(0, 6).map(fmt).join(' · ')}${urls.length > 6 ? ` · +${urls.length - 6} more` : ''}.` : '',
-            words.length ? `Top-up words (URL may be built at runtime): ${words.map((w) => `"${w.word}" in ${w.files.join(', ')}`).join(' · ')}.` : '',
-            webview.length ? `App embeds ${webview.join(', ')}.` : 'No WebView class found — may open in Safari instead.',
-            'Selling coins, talktime, gifts, VIP or subscriptions through these pages inside the app is a 3.1.1 rejection outside the US link-out exception; physical goods / real-world services are fine.',
-            declared ? '' : 'Not declared under "External payments" — undeclared payment flows are treated as hidden features (2.3.1 / 5.6).',
+            strong.length ? `${strong.length} strong signal(s) across ${kinds.join(', ')}.` : `${pay.length} weak/medium signal(s).`,
+            pay.slice(0, 8).map(fmt).join(' · ') + (pay.length > 8 ? ` · +${pay.length - 8} more (see list below)` : ''),
+            b.webDomains?.length ? `First-party domains: ${b.webDomains.slice(0, 8).join(', ')}.` : '',
+            webview.length ? `App embeds ${webview.join(', ')}.` : '',
+            'Selling coins / talktime / gifts / VIP / subscriptions through a web page, UPI intent or gateway SDK inside the app is a 3.1.1 rejection (outside the US link-out exception); physical goods and real-world services are fine.',
+            declared ? '' : 'Not declared under "External payments".',
           ]
             .filter(Boolean)
             .join(' '),
+      automatable: 'partial',
+    });
+
+    out.push({
+      id: '2.3.1-gate',
+      section: 'performance',
+      guideline: '2.3.1 Hidden features · review switches',
+      title: 'No switches that hide payment during review',
+      status: !gates.length ? 'pass' : gates.some((g) => g.strength === 'strong') && pay.length ? 'fail' : 'warn',
+      detail: !gates.length
+        ? 'No audit / review-mode / pay-channel switches found.'
+        : `${gates.slice(0, 10).map(fmt).join(' · ')}. Flags like these are used to show IAP to App Review and a web/UPI checkout to everyone else — Apple treats that as hidden functionality (2.3.1, 5.6) and can terminate the developer account. If a flag is innocent, explain it in review notes.`,
       automatable: 'partial',
     });
   }
@@ -317,6 +336,7 @@ export function binaryChecks(b: BinaryFindings | null, meta?: SubmissionMeta): C
     automatable: 'full',
   });
 
+  out.push(...ruleChecks(b, meta));
   return out;
 }
 

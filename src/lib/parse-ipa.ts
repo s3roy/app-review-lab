@@ -10,12 +10,12 @@ import {
   PROTECTED_API_USAGE,
   REQUIRED_REASON_APIS,
   SECRET_HINTS,
-  PAYMENT_GATEWAY_HOSTS,
-  PAYMENT_PATH_WORDS,
   BENIGN_URL_HOSTS,
   PAYMENT_FLOW_WORDS,
   WEBVIEW_HINTS,
 } from './apple-rules';
+import { PaymentDetector, classifyUrl } from './payment-detect';
+import { RuleScanner } from './content-rules';
 import { isDict, parseMobileProvision, parsePlist, str, strArr, type PlistDict } from './plist';
 
 const USAGE_KEYS = [
@@ -43,7 +43,8 @@ const USAGE_KEYS = [
 /** Per-file scan cap (uncompressed) and total budget — keeps a 60 s function inside its limits. */
 const MAX_FILE_SCAN = 300 * 1024 * 1024;
 const MAX_TOTAL_SCAN = 1200 * 1024 * 1024;
-const TEXT_EXT = /\.(js|jsbundle|hbc|json|plist|strings|html|txt|xml|cfg|config)$/i;
+const MAX_MAIN_SCAN = 1536 * 1024 * 1024;
+const TEXT_EXT = /\.(js|jsbundle|hbc|json|plist|strings|stringsdict|html?|txt|xml|cfg|config|lua|dart)$/i;
 const SKIP_EXT = /\.(png|jpe?g|gif|webp|heic|car|ttf|otf|woff2?|mp3|mp4|mov|m4a|wav|caf|nib|storyboardc|mlmodelc|bin)$/i;
 
 function isMachO(buf: Buffer): boolean {
@@ -87,6 +88,8 @@ function readBundleInfo(d: PlistDict): BundleInfo {
     encryptionExempt: typeof d.ITSAppUsesNonExemptEncryption === 'boolean' ? !d.ITSAppUsesNonExemptEncryption : undefined,
     atsArbitraryLoads: ats?.NSAllowsArbitraryLoads === true,
     queriesSchemesCount: strArr(d.LSApplicationQueriesSchemes).length,
+    queriesSchemes: strArr(d.LSApplicationQueriesSchemes).slice(0, 200),
+    atsExceptionDomains: ats && isDict(ats.NSExceptionDomains) ? Object.keys(ats.NSExceptionDomains).slice(0, 50) : [],
     usageStrings,
   };
 }
@@ -158,8 +161,50 @@ function emptyFindings(fileName: string, size: number): BinaryFindings {
   };
 }
 
+const DETECTORS = new WeakMap<BinaryFindings, PaymentDetector>();
+const RULES = new WeakMap<BinaryFindings, RuleScanner>();
+const rules = (f: BinaryFindings) => {
+  let r = RULES.get(f);
+  if (!r) RULES.set(f, (r = new RuleScanner()));
+  return r;
+};
+const det = (f: BinaryFindings) => {
+  let d = DETECTORS.get(f);
+  if (!d) DETECTORS.set(f, (d = new PaymentDetector()));
+  return d;
+};
+
 export function parseIpaBuffer(fileName: string, data: Buffer): BinaryFindings {
   const f = emptyFindings(fileName, data.length);
+  try {
+    return parseInner(f, data);
+  } finally {
+    finishPayment(f);
+  }
+}
+
+/** Collect payment signals + first-party web domains into the findings. */
+function finishPayment(f: BinaryFindings) {
+  const d = det(f);
+  if (f.info?.queriesSchemes?.length) d.noteQueriedSchemes(f.info.queriesSchemes, 'Info.plist');
+  for (const host of f.info?.atsExceptionDomains ?? []) d.noteHost(host.replace(/^\./, ''));
+  f.paymentSignals = capPerKind(d.result(), 30);
+  f.ruleHits = rules(f).result();
+  const fromEntitlements = (f.associatedDomains ?? []).map((x) => x.replace(/^(applinks|webcredentials|activitycontinuation|appclips):/, '').replace(/^\*\./, '').split('?')[0]!);
+  f.webDomains = [...new Set([...fromEntitlements, ...(f.info?.atsExceptionDomains ?? []).map((h) => h.replace(/^\./, '')), ...d.hosts()])].slice(0, 40);
+}
+
+/** Keep reports readable on huge apps: at most `n` signals of each kind (strongest first). */
+function capPerKind<T extends { kind: string }>(xs: T[], n: number): T[] {
+  const seen = new Map<string, number>();
+  return xs.filter((x) => {
+    const c = (seen.get(x.kind) ?? 0) + 1;
+    seen.set(x.kind, c);
+    return c <= n;
+  });
+}
+
+function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
 
   let zip: AdmZip;
   try {
@@ -167,7 +212,7 @@ export function parseIpaBuffer(fileName: string, data: Buffer): BinaryFindings {
     f.isZip = true;
   } catch {
     f.parseNotes.push('Could not open as zip — ran string heuristics on raw bytes only.');
-    scanInto(f, data, true, true, fileName);
+    scanInto(f, data, true, true, f.fileName);
     return f;
   }
 
@@ -291,7 +336,10 @@ export function parseIpaBuffer(fileName: string, data: Buffer): BinaryFindings {
   const ordered = [...entries].sort((a, b) => Number(b.name === mainExe) - Number(a.name === mainExe));
   for (const { e, name } of ordered) {
     const size = e.header.size;
-    if (size <= 0 || size > MAX_FILE_SCAN || SKIP_EXT.test(name) || size > budget) continue;
+    const mainFile = name === mainExe;
+    // The main executable is always scanned (up to 1.5 GB); everything else respects the caps.
+    if (size <= 0 || SKIP_EXT.test(name)) continue;
+    if (mainFile ? size > MAX_MAIN_SCAN : size > MAX_FILE_SCAN || size > budget) continue;
     if (name.includes('.appex/')) continue; // extensions have their own Info.plist
     const buf = safeData(e);
     if (!buf) continue;
@@ -370,6 +418,91 @@ function scanInto(f: BinaryFindings, buf: Buffer, code: boolean, text = !code, w
     if (row.files.length < 5 && !row.files.includes(where)) row.files.push(where);
   }
   for (const url of extractUrls(buf)) noteUrl(f, url, where);
+  const d = det(f);
+  d.scanBytes(buf, where);
+  const rs = rules(f);
+  const scanChunk = (text: string) => {
+    d.scanText(text, where);
+    rs.scan(text, text.toLowerCase(), where);
+  };
+  const decoded = decodeTextResource(buf, where);
+  if (decoded !== null) scanChunk(decoded);
+  else forEachTextChunk(buf, scanChunk);
+  // Associated Domains live in the code-signature entitlements embedded in the main binary
+  for (const prefix of ['applinks:', 'webcredentials:']) {
+    let pos = 0;
+    for (let n = 0; n < 20; n++) {
+      const i = buf.indexOf(prefix, pos, 'latin1');
+      if (i === -1) break;
+      let j = i + prefix.length;
+      while (j < buf.length && j - i < 120 && URL_CHAR[buf[j]!] && buf[j] !== 0x3c) j++;
+      pos = j;
+      const v = buf.toString('latin1', i, j);
+      if (/\.[a-z]{2,}/i.test(v)) {
+        f.associatedDomains ??= [];
+        if (!f.associatedDomains.includes(v)) f.associatedDomains.push(v);
+      }
+    }
+  }
+}
+
+/** .strings / .stringsdict are UTF-16 or binary plists in shipped bundles — turn them into plain text. */
+function decodeTextResource(buf: Buffer, where: string): string | null {
+  if (!/\.(strings|stringsdict|plist)$/i.test(where)) return null;
+  if (buf.subarray(0, 6).toString('latin1') === 'bplist') {
+    const d = parsePlist(buf);
+    return d ? flattenPlist(d).join('\n') : null;
+  }
+  if ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff)) {
+    const le = buf[0] === 0xff;
+    const body = buf.subarray(2);
+    return le ? body.toString('utf16le') : Buffer.from(body).swap16().toString('utf16le');
+  }
+  return null;
+}
+
+function flattenPlist(v: unknown, out: string[] = []): string[] {
+  if (typeof v === 'string') out.push(v);
+  else if (Array.isArray(v)) for (const x of v) flattenPlist(x, out);
+  else if (isDict(v)) for (const [k, x] of Object.entries(v)) {
+    out.push(k);
+    flattenPlist(x, out);
+  }
+  return out;
+}
+
+/**
+ * Printable-string view (like `strings -n 4`) in ≤32 MB windows. Machine code is dropped,
+ * so regexes run on a fraction of the bytes and context samples stay readable.
+ */
+const CHUNK = 32 * 1024 * 1024;
+const MIN_RUN = 4;
+export function forEachTextChunk(buf: Buffer, fn: (text: string) => void) {
+  const out = Buffer.allocUnsafe(Math.min(buf.length, CHUNK) + 1024);
+  for (let start = 0; start < buf.length; start += CHUNK) {
+    const end = Math.min(buf.length, start + CHUNK);
+    let len = 0;
+    let run = -1;
+    for (let i = start; i <= end; i++) {
+      const c = i < end ? buf[i]! : 0;
+      const printable = (c >= 0x20 && c <= 0x7e) || c === 0x09;
+      if (printable) {
+        if (run < 0) run = i;
+        continue;
+      }
+      if (run >= 0 && i - run >= MIN_RUN) {
+        // a run crossing the window end is finished in this window (cheap, avoids split matches)
+        let stop = i;
+        if (i === end && end < buf.length) while (stop < buf.length && stop - run < 4096 && ((buf[stop]! >= 0x20 && buf[stop]! <= 0x7e) || buf[stop] === 0x09)) stop++;
+        if (len + (stop - run) + 1 > out.length) break;
+        buf.copy(out, len, run, stop);
+        len += stop - run;
+        out[len++] = 0x0a;
+      }
+      run = -1;
+    }
+    if (len) fn(out.toString('latin1', 0, len));
+  }
 }
 
 const cap = (w: string) => w[0]!.toUpperCase() + w.slice(1);
@@ -409,25 +542,17 @@ function hostOf(url: string): string {
 
 function noteUrl(f: BinaryFindings, url: string, where: string) {
   const host = hostOf(url);
-  const lower = url.toLowerCase();
-  const gateway = PAYMENT_GATEWAY_HOSTS.find((g) => lower.includes(g));
-  const benign = !gateway && BENIGN_URL_HOSTS.test(host);
+  const c = classifyUrl(url);
+  const benign = !c && BENIGN_URL_HOSTS.test(host);
   if (benign) return;
-  const push = (list: { url: string; files: string[] }[], max: number) => {
-    let row = list.find((x) => x.url === url);
-    if (!row) {
-      if (list.length >= max) return;
-      list.push((row = { url, files: [] }));
-    }
-    if (row.files.length < 3 && !row.files.includes(where)) row.files.push(where);
-  };
-  push(f.webUrls!, 400);
-  const path = url.slice(url.indexOf(host) + host.length);
-  const word = path.match(PAYMENT_PATH_WORDS)?.[1];
-  if (gateway || word) {
-    const reason = gateway ? `payment gateway (${gateway})` : `path contains "${word}"`;
-    let row = f.paymentUrls!.find((x) => x.url === url);
-    if (!row && f.paymentUrls!.length < 100) f.paymentUrls!.push((row = { url, reason, files: [] }));
-    if (row && row.files.length < 3 && !row.files.includes(where)) row.files.push(where);
+  det(f).noteHost(host);
+  let row = f.webUrls!.find((x) => x.url === url);
+  if (!row && f.webUrls!.length < 400) f.webUrls!.push((row = { url, files: [] }));
+  if (row && row.files.length < 3 && !row.files.includes(where)) row.files.push(where);
+  if (c) {
+    det(f).add('url', url, c.why, c.strength, where);
+    let p = f.paymentUrls!.find((x) => x.url === url);
+    if (!p && f.paymentUrls!.length < 100) f.paymentUrls!.push((p = { url, reason: c.why, files: [] }));
+    if (p && p.files.length < 3 && !p.files.includes(where)) p.files.push(where);
   }
 }
