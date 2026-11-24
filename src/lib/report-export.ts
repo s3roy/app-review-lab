@@ -18,6 +18,9 @@ export function toMarkdown(r: AnalyzeResponse, link?: string): string {
     '',
     `**${verdictLabel(r.summary.verdict)}** · score ${r.summary.score} · ${r.summary.fail} fail · ${r.summary.warn} warn · ${r.summary.pass} pass`,
     link ? `\nReport: ${link}` : '',
+    r.summary.deductions?.length
+      ? `\nScore = 100 ${r.summary.deductions.map((d) => `− ${d.points} (${d.title})`).join(' ')} = ${r.summary.score}`
+      : '',
     '',
   ];
   if (b) {

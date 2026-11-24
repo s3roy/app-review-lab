@@ -125,6 +125,16 @@ export function ResultsPanel({ result, onNew }: Props) {
             : 'Automated gates look clear. Run live device QA before App Review.'}
       </Text>
 
+      {summary.deductions && (
+        <Text fontSize="12px" color="#6B7280" mt={-3} mb={5} lineHeight="1.6">
+          Score = 100
+          {summary.deductions.length
+            ? summary.deductions.map((d) => ` − ${d.points} ${d.title}`).join('')
+            : ' (no deductions)'}
+          {' '}= <b>{summary.score}</b>. Upload blockers −20 · guideline fails −12 · warnings −3 / −1.
+        </Text>
+      )}
+
       {binary && (
         <Box
           border="1px solid"

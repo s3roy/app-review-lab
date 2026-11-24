@@ -13,6 +13,18 @@ function add(
   checks.push(partial);
 }
 
+/**
+ * Score = 100 minus points per issue, floored at 0.
+ *  fail: 20 for App Store Connect upload blockers (build is rejected before review), 12 for review-guideline fails
+ *  warn: 3 when fully automatable, 1 when partial, 0 for checks that always need a human (they warn on every app)
+ */
+const UPLOAD_BLOCKERS = /^(ITMS-|sdk$|signing$|launch$|size$)/;
+function penalty(c: CheckResult): number {
+  if (c.status === 'fail') return UPLOAD_BLOCKERS.test(c.id) ? 20 : 12;
+  if (c.status === 'warn') return c.automatable === 'full' ? 3 : c.automatable === 'partial' ? 1 : 0;
+  return 0;
+}
+
 export function runChecks(
   meta: SubmissionMeta,
   binary: BinaryFindings | null,
@@ -186,7 +198,7 @@ export function runChecks(
     title: 'Undocumented / dormant features',
     status: 'warn',
     detail: 'Cannot fully prove absence of hidden features statically — needs live review notes + device walkthrough.',
-    automatable: 'partial',
+    automatable: 'human',
   });
 
   // —— Business ——
@@ -217,7 +229,9 @@ export function runChecks(
           ? 'StoreKit signals present with IAP declared.'
           : 'IAP declared — confirm products are reviewable in-app.'
       : hasExternalPay
-        ? 'External payment signals without IAP — reject unless reader/physical goods/enterprise exception.'
+        ? `External payment signals without IAP${
+            binary?.stringsHits.paymentHints.length ? ` (found: ${binary.stringsHits.paymentHints.join(', ')})` : ''
+          } — reject unless reader / physical goods / enterprise exception. If these strings come from an SDK you don't use for digital goods, tick IAP or ignore.`
         : 'No IAP / external pay signals from form + scan.',
     automatable: 'partial',
   });
@@ -355,17 +369,18 @@ export function runChecks(
   const warn = checks.filter((c) => c.status === 'warn').length;
   const fail = checks.filter((c) => c.status === 'fail').length;
   const info = checks.filter((c) => c.status === 'info').length;
-  const scored = pass + warn + fail;
-  const raw = scored === 0 ? 0 : Math.round(((pass + warn * 0.4) / scored) * 100);
-  // A single failed check is enough for a rejection, so never show a "green" score with fails.
-  const score = fail ? Math.min(raw, 69) : raw;
-  const verdict: AnalyzeResponse['summary']['verdict'] = fail ? 'likely-reject' : warn ? 'needs-attention' : 'ready';
+  const deductions = checks
+    .map((c) => ({ id: c.id, title: c.title, points: penalty(c) }))
+    .filter((d) => d.points > 0)
+    .sort((a, b) => b.points - a.points);
+  const score = Math.max(0, 100 - deductions.reduce((n, d) => n + d.points, 0));
+  const verdict: AnalyzeResponse['summary']['verdict'] = fail ? 'likely-reject' : deductions.length ? 'needs-attention' : 'ready';
 
   return {
     ok: true,
     meta,
     binary,
     checks,
-    summary: { pass, warn, fail, info, score, verdict },
+    summary: { pass, warn, fail, info, score, verdict, deductions },
   };
 }

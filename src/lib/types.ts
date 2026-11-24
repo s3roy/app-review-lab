@@ -134,5 +134,7 @@ export type AnalyzeResponse = {
     info: number;
     score: number;
     verdict: 'ready' | 'needs-attention' | 'likely-reject';
+    /** Points taken off 100, biggest first. Absent on reports saved before 2026-11-24. */
+    deductions?: { id: string; title: string; points: number }[];
   };
 };
