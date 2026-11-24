@@ -78,7 +78,25 @@ export const LISTED_SDKS = [
   'url_launcher_ios', 'video_player_avfoundation', 'wakelock', 'webview_flutter_wkwebview',
 ];
 
-export const PRIVATE_API_HINTS = ['_UIApplication', 'GSEvent', 'UIGetScreenImage', 'LSApplicationWorkspace', 'MobileGestalt'];
+/**
+ * Concrete private symbols / classes App Review's static scan rejects under 2.5.1.
+ * Exact names only — prefixes like "_UIApplication" match public symbols (_UIApplicationMain) in every app.
+ */
+export const PRIVATE_API_HINTS = [
+  '/System/Library/PrivateFrameworks/', // dlopen of a private framework
+  'UIGetScreenImage',
+  'GSEventGetType',
+  'GSSendEvent',
+  'LSApplicationWorkspace',
+  'LSApplicationProxy',
+  'MGCopyAnswer', // MobileGestalt
+  'SBSCopyFrontmostApplicationDisplayIdentifier',
+  'SBSLaunchApplicationWithIdentifier',
+  'CTTelephonyCenterAddObserver',
+  'CTCallCopyAddress',
+  'UIKeyboardImpl',
+  'FBSSystemService',
+];
 export const DEPRECATED_API_HINTS = ['UIWebView'];
 export const PAYMENT_HINTS = ['Stripe', 'stripe.com', 'PayPal', 'braintree', 'Razorpay', 'RevenueCat', 'StoreKit', 'SKPayment'];
 export const LOGIN_HINTS = ['FBSDKLogin', 'GoogleSignIn', 'GIDSignIn', 'ASAuthorizationAppleID', 'SignInWithApple'];
