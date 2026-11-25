@@ -177,7 +177,8 @@ export class PaymentDetector {
     run(RE_SDK_WORD, (v) => {
       const suffixed = /(Checkout|SDK|Kit|PG|Core|Payment|Manager|Delegate)$/.test(v);
       if (suffixed && !uiFile) this.add('sdk', v, 'payment SDK class / module name', /Checkout|SDK|Kit|PG|Core|Payment/.test(v) ? 'strong' : 'medium', where);
-      else this.add('word', v, uiFile ? 'payment app offered as an option in the UI' : 'payment app / provider name in the code', 'medium', where);
+      // Bare names in code ("PhonePe", "Paytm") are handled with the other app ids below, as one "pay with" list
+      else if (uiFile) this.add('word', v, 'payment app offered as an option in the UI', 'medium', where);
     });
     // UPI / wallet app ids used by a "pay with" picker ("gpay", "tez", "paytm", "phonepe", "amazonpay").
     // Short ids are common words, so they count only when two or more different ones sit in the app's own file.
