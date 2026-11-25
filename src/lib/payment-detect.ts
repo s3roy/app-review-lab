@@ -168,7 +168,15 @@ export class PaymentDetector {
       const w = v.split('?')[0]!.match(RE_TOPUP_SEG)?.[1];
       if (w) this.add('path', v, `relative path "${w}" (URL built at runtime)`, 'strong', where);
     });
-    run(RE_SDK_WORD, (v) => this.add('sdk', v, 'payment SDK / provider name', /Checkout|SDK|Kit|PG|Core|Payment/.test(v) ? 'strong' : 'medium', where));
+    // A bare provider name ("PhonePe", "Paytm") — or any name inside a nib / storyboard / .strings — is on-screen
+    // text such as a payment-method option, not an embedded SDK. Only code-style names (RazorpayCheckout, PhonePeSDK)
+    // outside UI files count as an SDK.
+    const uiFile = /\.(nib|storyboardc|storyboard|strings|stringsdict|xib)(\/|$)/i.test(where);
+    run(RE_SDK_WORD, (v) => {
+      const suffixed = /(Checkout|SDK|Kit|PG|Core|Payment|Manager|Delegate)$/.test(v);
+      if (suffixed && !uiFile) this.add('sdk', v, 'payment SDK class / module name', /Checkout|SDK|Kit|PG|Core|Payment/.test(v) ? 'strong' : 'medium', where);
+      else this.add('word', v, uiFile ? 'payment app offered as an option in the UI' : 'payment app / provider name in the code', 'medium', where);
+    });
     run(RE_CONFIG_KEY, (v) =>
       this.add('config-key', v, 'config key for a payment page', new RegExp(`(${TOPUP})`, 'i').test(v) ? 'strong' : 'medium', where),
     );

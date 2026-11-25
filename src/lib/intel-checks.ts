@@ -40,8 +40,9 @@ export function intelChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResu
     const links = (b.paymentSignals ?? []).filter((x) => x.kind === 'scheme').map((x) => `${x.value} (${x.files[0] ?? '?'})`);
     const logos = b.assetNames?.paymentAppLogos ?? [];
     const serverLists = (b.paymentSignals ?? []).filter((x) => x.kind === 'config-key' && /apps?\b|methods?\b|options?\b/i.test(x.value) && x.why.includes('payment app')).map((x) => x.value);
+    const uiOptions = (b.paymentSignals ?? []).filter((x) => x.why === 'payment app offered as an option in the UI').map((x) => `${x.value} (${x.files[0] ?? '?'})`);
     const callback = (b.info?.urlSchemes ?? []).filter((s) => /rzp|razorpay|phonepe|paytm|cashfree|easebuzz|payu|juspay|upi|pay/i.test(s));
-    const any = queried.length + links.length + logos.length + serverLists.length + callback.length;
+    const any = queried.length + links.length + logos.length + serverLists.length + callback.length + uiOptions.length;
     out.push({
       id: '3.1.1-payment-apps',
       section: 'business',
@@ -54,6 +55,7 @@ export function intelChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResu
             links.length ? `Payment-app links in code: ${list(links, 5)}.` : '',
             callback.length ? `Payment callback URL scheme(s): ${callback.join(', ')} (CFBundleURLTypes).` : '',
             logos.length ? `Payment-app logos in the asset catalogue: ${list(logos, 6)}.` : '',
+            uiOptions.length ? `Payment apps offered in the app's screens: ${list(uiOptions, 5)}.` : '',
             serverLists.length ? `Server-sent payment-app lists: ${list(serverLists, 5)}.` : '',
             digitalGoods
               ? 'The app also sells talktime / coins / unlocks — paying for those through UPI or wallets instead of In-App Purchase is a 3.1.1 rejection.'
@@ -61,7 +63,7 @@ export function intelChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResu
           ]
             .filter(Boolean)
             .join(' ')
-        : 'No UPI / wallet app schemes, payment callback schemes, payment-app logos or server payment-app lists found.',
+        : 'No UPI / wallet app schemes, payment callback schemes, payment-app logos, on-screen payment-app options or server payment-app lists found.',
       automatable: 'partial',
     });
   }
