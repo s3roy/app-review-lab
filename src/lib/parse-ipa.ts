@@ -27,6 +27,7 @@ import { PaymentDetector, classifyUrl } from './payment-detect';
 import { RuleScanner } from './content-rules';
 import { analyzeObfuscation } from './obfuscation';
 import { demangleObjCSwiftName, importBaseName, libShortName, parseMachO, viewControllers, type MachOInfo } from './macho';
+import { IntelScanner, classifyAssets, extensionLabel, readCarNames } from './build-intel';
 import { parseNib } from './nib';
 import { isHermes, parseHermes } from './hermes';
 import { SecretScanner, mask } from './secrets';
@@ -104,6 +105,7 @@ function readBundleInfo(d: PlistDict): BundleInfo {
     atsArbitraryLoads: ats?.NSAllowsArbitraryLoads === true,
     queriesSchemesCount: strArr(d.LSApplicationQueriesSchemes).length,
     queriesSchemes: strArr(d.LSApplicationQueriesSchemes).slice(0, 200),
+    urlSchemes: [...new Set((Array.isArray(d.CFBundleURLTypes) ? d.CFBundleURLTypes : []).filter(isDict).flatMap((t) => strArr(t.CFBundleURLSchemes)))].slice(0, 50),
     atsExceptionDomains: ats && isDict(ats.NSExceptionDomains) ? Object.keys(ats.NSExceptionDomains).slice(0, 50) : [],
     usageStrings,
   };
@@ -196,6 +198,12 @@ export function firebaseConfigOf(f: BinaryFindings) {
 }
 const rtcPresent = (f: BinaryFindings) => f.sdks.some((x) => /Zego|TXLiteAV|TRTC|Agora|LiveKit/i.test(x.name));
 
+const INTEL = new WeakMap<BinaryFindings, IntelScanner>();
+const intel = (f: BinaryFindings) => {
+  let x = INTEL.get(f);
+  if (!x) INTEL.set(f, (x = new IntelScanner()));
+  return x;
+};
 const CONFIGS = new WeakMap<BinaryFindings, ConfigScanner>();
 const cfg = (f: BinaryFindings) => {
   let c = CONFIGS.get(f);
@@ -238,6 +246,12 @@ function finishPayment(f: BinaryFindings) {
   f.webDomains = [...new Set([...fromEntitlements, ...(f.info?.atsExceptionDomains ?? []).map((h) => h.replace(/^\./, '')), ...d.hosts()])]
     .filter((h) => !BENIGN_URL_HOSTS.test(h) && !CERT_HOST.test(h) && !/^example\.|\.example$/.test(h))
     .slice(0, 40);
+  const ix = intel(f);
+  for (const u of f.webUrls ?? []) {
+    const h = hostOf(u.url).replace(/^www\./, '');
+    if (f.webDomains.some((x) => h === x || h.endsWith(`.${x}`))) ix.addUrl(u.url, u.files[0] ?? '?');
+  }
+  Object.assign(f, ix.result());
 }
 
 /** Keep reports readable on huge apps: at most `n` signals of each kind (strongest first). */
@@ -403,6 +417,70 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
     const big = icons.sort((a, b) => b.e.header.size - a.e.header.size)[0];
     const bytes = big ? read(big.name) : null;
     if (bytes) f.iconHash = createHash('sha1').update(bytes).digest('hex');
+  }
+
+  // Asset catalogue + bundled resources (Lottie / images / video at the app root, not SDK bundles)
+  {
+    const names: string[] = [];
+    const car = read(`${app}/Assets.car`);
+    if (car) names.push(...readCarNames(car));
+    for (const { name } of entries) {
+      if (!name.startsWith(`${app}/`)) continue;
+      const rel = name.slice(app.length + 1);
+      if (/\.(framework|bundle|appex)\//.test(rel) || rel.includes('/_CodeSignature/')) continue;
+      const m = rel.match(/(?:^|\/)([^/]+)\.(json|png|jpe?g|gif|webp|mp4|mov|svga|lottie|mp3|wav|caf)$/i);
+      if (m && !/^(AppIcon|LaunchImage|GoogleService-Info|Info)/i.test(m[1]!)) names.push(m[1]!.replace(/@\dx$/, ''));
+    }
+    if (names.length) f.assetNames = classifyAssets([...new Set(names)], f.info?.displayName);
+  }
+
+  // Localizations shipped by the app itself
+  f.localizations = [
+    ...new Set(
+      entries
+        .filter(({ name }) => name.startsWith(`${app}/`) && !/\.(framework|bundle|appex)\//.test(name.slice(app.length + 1)))
+        .map(({ name }) => name.slice(app.length + 1).match(/^([^/]+)\.lproj\//)?.[1])
+        .filter((x): x is string => Boolean(x) && x !== 'Base'),
+    ),
+  ];
+
+  // App extensions (PlugIns/*.appex)
+  {
+    const roots = new Set<string>();
+    for (const { name } of entries) {
+      const m = name.match(new RegExp(`^${escapeRe(app)}/(?:PlugIns|Extensions)/[^/]+\\.appex`));
+      if (m) roots.add(m[0]);
+    }
+    const exts: NonNullable<BinaryFindings['extensions']> = [];
+    for (const root of roots) {
+      const d = parsePlist(read(`${root}/Info.plist`) ?? Buffer.alloc(0));
+      const ns = d && isDict(d.NSExtension) ? d.NSExtension : {};
+      const point = str(ns.NSExtensionPointIdentifier) ?? (d && 'EXAppExtensionAttributes' in d && isDict(d.EXAppExtensionAttributes) ? str(d.EXAppExtensionAttributes.EXExtensionPointIdentifier) : undefined);
+      const bundleId = d ? str(d.CFBundleIdentifier) : undefined;
+      const version = d ? str(d.CFBundleShortVersionString) : undefined;
+      const build = d ? str(d.CFBundleVersion) : undefined;
+      const exe = d ? str(d.CFBundleExecutable) : undefined;
+      const mo = exe ? (() => {
+        const b = read(`${root}/${exe}`);
+        return b && isMachO(b) ? parseMachO(b) : null;
+      })() : null;
+      const entKeys = (() => {
+        const x = mo?.entitlementsXml ? parsePlist(Buffer.from(mo.entitlementsXml, 'utf8')) : null;
+        return x ? Object.keys(x) : [];
+      })();
+      const problems: string[] = [];
+      const mainId = f.info?.bundleId;
+      if (mainId && bundleId && !bundleId.startsWith(`${mainId}.`)) problems.push(`bundle id ${bundleId} is not prefixed with the app's ${mainId}. (ITMS-90355)`);
+      if (f.info?.version && version && version !== f.info.version) problems.push(`version ${version} differs from the app's ${f.info.version} (ITMS-90473)`);
+      if (f.info?.build && build && build !== f.info.build) problems.push(`build ${build} differs from the app's ${f.info.build}`);
+      const hasPm = f.privacyManifests.some((p) => p.bundle === root);
+      if (mo && !mo.encrypted && !hasPm && mo.imports.some((i) => /^(NSUserDefaults|_?stat|_?fstat|NSFileSystemFreeSize|systemUptime|mach_absolute_time)/.test(importBaseName(i.name)))) {
+        problems.push('uses required-reason APIs but has no PrivacyInfo.xcprivacy of its own');
+      }
+      if (point === 'com.apple.broadcast-services-upload' && !f.usageDescriptionKeys.includes('NSMicrophoneUsageDescription')) problems.push('screen broadcast without a microphone purpose string (broadcasts usually capture audio)');
+      exts.push({ name: root.split('/').pop()!, point, label: extensionLabel(point), bundleId, version, build, hasPrivacyManifest: hasPm, entitlements: entKeys, problems });
+    }
+    if (exts.length) f.extensions = exts;
   }
 
   // Firebase client config
@@ -661,7 +739,15 @@ function analyzeAppCode(
   for (const t of appTypes) {
     const owner = t.name === 'CodingKeys' ? (t.parents.at(-1) ?? t.name) : [...t.parents, t.name].join('.');
     const bag = /(Config|Configuration|Settings?|Meta|Remote|Features?|Flags?|Switch(es)?|Toggles?|Options)$/.test(owner) || t.fields.length >= 25;
-    for (const field of t.fields) c.addField(owner, field, mainWhere, bag);
+    for (const field of t.fields) {
+      c.addField(owner, field, mainWhere, bag);
+      intel(f).addField(owner, field, mainWhere);
+      // Payment apps / methods the server chooses ("PaymentCheckoutGroup.blockedApps", "upiApps")
+      const fl = field.replace(/^_+/, '');
+      if (owner.split('.').at(-1) !== 'CodingKeys' && (/^(blocked|allowed|upi|payment|pay|psp|wallet|enabled|supported)Apps$/i.test(fl) || /^(payment|upi|pay)(Methods|Options|Modes|Apps|Providers|Gateways)$/i.test(fl) || (/(Payment|Upi|Checkout|Pay)/.test(owner) && /Apps$/.test(fl)))) {
+        det(f).add('config-key', `${owner}.${fl}`, 'server-sent list of payment apps / methods', 'medium', mainWhere);
+      }
+    }
   }
 
   // Screens: UIKit view controllers (superclass chain) + SwiftUI views (by name) from the app module
@@ -800,7 +886,11 @@ function scanDecodedText(f: BinaryFindings, text: string, where: string) {
   const lower = text.toLowerCase();
   rules(f).scan(text, lower, where);
   sec(f).scan(text, lower, where, rtcPresent(f));
-  if (!/\.(framework|appex|bundle)\//i.test(where)) cfg(f).scan(text, where);
+  if (!/\.(framework|appex|bundle)\//i.test(where)) {
+    cfg(f).scan(text, where);
+    intel(f).scan(text, where);
+    intel(f).scanScripts(b, where);
+  }
 }
 
 function safeData(e: IZipEntry): Buffer | null {
@@ -861,7 +951,9 @@ function scanInto(f: BinaryFindings, buf: Buffer, code: boolean, text = !code, w
     rs.scan(text, lower, where);
     sec(f).scan(text, lower, where, rtc);
     if (appLevel) cfg(f).scan(plainJs ? text.replace(/[^A-Za-z0-9_$]+/g, '\n') : text, where);
+    if (appLevel) intel(f).scan(text, where);
   };
+  if (appLevel) intel(f).scanScripts(buf, where);
   const decoded = decodeTextResource(buf, where);
   if (decoded !== null) scanChunk(decoded);
   else forEachTextChunk(buf, scanChunk);

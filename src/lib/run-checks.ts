@@ -24,7 +24,7 @@ const OBFUSCATION_POINTS: Record<string, number> = { 'obfuscation-encrypted': 20
 /** Checks whose "pass" only means "nothing readable was found" — unknown when the binary is obfuscated / encrypted. */
 const STRING_BASED = new Set([
   '1.1', '2.5.1', '3.1.1', '4.8', '5.1-secrets', 'ITMS-90683', 'ITMS-90809', '3.1.1-web', '2.3.1-gate', 'ITMS-91053',
-  '5.1.1-delete', '3.1.1-restore', '3.1.2-terms', '5.1.1-privacy-link', '5.1.2-idfa', '5.1.2-ad-sdk',
+  '2.3.1-reviewer', '3.1.1-payment-apps', '5.1.1-delete', '3.1.1-restore', '3.1.2-terms', '5.1.1-privacy-link', '5.1.2-idfa', '5.1.2-ad-sdk',
 ]);
 function penalty(c: CheckResult): number {
   if (c.id in OBFUSCATION_POINTS) return OBFUSCATION_POINTS[c.id]!;

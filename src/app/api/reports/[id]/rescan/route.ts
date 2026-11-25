@@ -19,7 +19,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     // ?remoteConfig=1 opts this report in to the live Firebase Remote Config fetch (own apps only)
     if (new URL(req.url).searchParams.get('remoteConfig') === '1') old.meta.fetchRemoteConfig = true;
     const binary = await analyzeStored(old.binaryPath);
-    await enrichBeforeChecks(old.meta, binary, id);
+    await enrichBeforeChecks(old.meta, binary, id, old.createdAt);
     const result = runChecks(old.meta, binary);
     await saveFingerprintFor(old.meta, binary, id, old.createdAt);
     result.binaryPath = old.binaryPath;

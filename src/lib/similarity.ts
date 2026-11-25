@@ -20,6 +20,14 @@ export type Fingerprint = {
   /** First-party web domains (survive class renaming). */
   domains?: string[];
   firebaseProject?: string;
+  version?: string;
+  build?: string;
+  endpoints?: string[];
+  assets?: string[];
+  gates?: string[];
+  scripts?: string[];
+  extensions?: string[];
+  payKeys?: string[];
 };
 
 const PREFIX = 'fingerprints/';
@@ -41,6 +49,14 @@ export function fingerprintOf(meta: SubmissionMeta, b: BinaryFindings, id: strin
     renamed: Boolean(b.renamedClasses) || undefined,
     domains: [...new Set((b.webDomains ?? []).map((d) => d.toLowerCase().replace(/^www\./, '')))].slice(0, 100),
     firebaseProject: b.firebase?.projectId,
+    version: b.info?.version,
+    build: b.info?.build,
+    endpoints: (b.endpoints ?? []).map((e) => e.path).slice(0, 250),
+    assets: (b.assetNames?.sample ?? []).slice(0, 60),
+    gates: (b.reviewGates ?? []).map((g) => g.value).slice(0, 40),
+    scripts: (b.uiScripts ?? []).map((x) => x.script),
+    extensions: (b.extensions ?? []).map((x) => x.label),
+    payKeys: (b.configFlags ?? []).filter((x) => ['decoy', 'pay-channel', 'web-content', 'currency', 'cash-out', 'betting', 'random-chat'].includes(x.category)).map((x) => x.name),
   };
 }
 
@@ -173,8 +189,8 @@ export async function loadFingerprints(limit = 300): Promise<Fingerprint[]> {
 }
 
 /** Other apps (different bundle id) whose code overlaps with `fp`, best first. */
-export async function findSimilar(fp: Fingerprint, excludeId?: string): Promise<NonNullable<BinaryFindings['similarApps']>> {
-  const all = await loadFingerprints();
+export async function findSimilar(fp: Fingerprint, excludeId?: string, preloaded?: Fingerprint[]): Promise<NonNullable<BinaryFindings['similarApps']>> {
+  const all = preloaded ?? (await loadFingerprints());
   const best = new Map<string, { id: string; appName: string; bundleId?: string; createdAt: string; score: number; reasons: string[] }>();
   for (const other of all) {
     if (other.id === excludeId || other.id === fp.id) continue;
@@ -188,4 +204,51 @@ export async function findSimilar(fp: Fingerprint, excludeId?: string): Promise<
     if (!prev || prev.score < score) best.set(key, { id: other.id, appName: other.appName, bundleId: other.bundleId, createdAt: other.createdAt, score, reasons });
   }
   return [...best.values()].sort((x, y) => y.score - x.score).slice(0, 10);
+}
+
+/** The latest earlier upload of the same app (same name, or same bundle id). */
+export function findPrevious(fp: Fingerprint, all: Fingerprint[]): Fingerprint | null {
+  const name = fp.appName.trim().toLowerCase();
+  const t = +new Date(fp.createdAt);
+  const prev = all
+    .filter((o) => o.id !== fp.id && +new Date(o.createdAt) < t && (o.appName.trim().toLowerCase() === name || (fp.bundleId && o.bundleId === fp.bundleId)))
+    .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+  return prev[0] ?? null;
+}
+
+/** What changed between two uploads of one app. Only lists dimensions both fingerprints recorded. */
+export function diffFingerprints(prev: Fingerprint, cur: Fingerprint): NonNullable<BinaryFindings['sinceLast']> {
+  const added: Record<string, string[]> = {};
+  const removed: Record<string, string[]> = {};
+  const notes: string[] = [];
+  const dim = (label: string, a?: string[], b?: string[]) => {
+    if (!a || !b) return;
+    const A = new Set(a);
+    const B = new Set(b);
+    const plus = [...B].filter((x) => !A.has(x));
+    const minus = [...A].filter((x) => !B.has(x));
+    if (plus.length) added[label] = plus.slice(0, 40);
+    if (minus.length) removed[label] = minus.slice(0, 40);
+  };
+  dim('server switches (payment / decoy / currency…)', prev.payKeys, cur.payKeys);
+  dim('config keys', prev.config, cur.config);
+  dim('SDKs', prev.sdks, cur.sdks);
+  dim('own domains', prev.domains, cur.domains);
+  dim('API endpoints', prev.endpoints, cur.endpoints);
+  dim('reviewer / region gates', prev.gates, cur.gates);
+  dim('UI text scripts', prev.scripts, cur.scripts);
+  dim('extensions', prev.extensions, cur.extensions);
+  if (!prev.renamed && !cur.renamed) {
+    dim('screens', prev.screens, cur.screens);
+    dim('app types', prev.types, cur.types);
+  }
+  dim('assets', prev.assets, cur.assets);
+  if (!prev.renamed && cur.renamed) notes.push('class names are now renamed to random words (were readable in the previous upload)');
+  if (prev.renamed && !cur.renamed) notes.push('class names are readable again (were renamed in the previous upload)');
+  if (prev.bundleId && cur.bundleId && prev.bundleId !== cur.bundleId) notes.push(`bundle id changed ${prev.bundleId} → ${cur.bundleId}`);
+  if (prev.teamId && cur.teamId && prev.teamId !== cur.teamId) notes.push(`signing team changed ${prev.teamName ?? prev.teamId} → ${cur.teamName ?? cur.teamId}`);
+  if (prev.iconHash && cur.iconHash && prev.iconHash !== cur.iconHash) notes.push('app icon changed');
+  if (prev.firebaseProject && cur.firebaseProject && prev.firebaseProject !== cur.firebaseProject) notes.push(`Firebase project changed ${prev.firebaseProject} → ${cur.firebaseProject}`);
+  if (prev.version || cur.version) notes.unshift(`version ${prev.version ?? '?'} (${prev.build ?? '?'}) → ${cur.version ?? '?'} (${cur.build ?? '?'})`);
+  return { id: prev.id, createdAt: prev.createdAt, version: prev.version, added, removed, notes };
 }

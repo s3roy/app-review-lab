@@ -1,13 +1,17 @@
 import { firebaseConfigOf } from './parse-ipa';
 import { fetchRemoteConfig } from './remote-config';
-import { findSimilar, fingerprintOf, saveFingerprint } from './similarity';
+import { diffFingerprints, findPrevious, findSimilar, fingerprintOf, loadFingerprints, saveFingerprint } from './similarity';
 import type { BinaryFindings, SubmissionMeta } from './types';
 
 /** Server-side extras that need the network / other reports: look-alike apps and (opt-in) live Remote Config. */
-export async function enrichBeforeChecks(meta: SubmissionMeta, binary: BinaryFindings | null, selfId?: string): Promise<void> {
+export async function enrichBeforeChecks(meta: SubmissionMeta, binary: BinaryFindings | null, selfId?: string, createdAt?: string): Promise<void> {
   if (!binary) return;
   try {
-    binary.similarApps = await findSimilar(fingerprintOf(meta, binary, selfId ?? 'pending', new Date().toISOString()), selfId);
+    const fp = fingerprintOf(meta, binary, selfId ?? 'pending', createdAt ?? new Date().toISOString());
+    const all = await loadFingerprints();
+    binary.similarApps = await findSimilar(fp, selfId, all);
+    const prev = findPrevious(fp, all);
+    if (prev) binary.sinceLast = diffFingerprints(prev, fp);
   } catch (e) {
     console.error('similarity failed', e);
   }

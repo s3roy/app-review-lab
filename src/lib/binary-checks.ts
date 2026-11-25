@@ -2,6 +2,7 @@ import type { BinaryFindings, CheckResult, SubmissionMeta } from './types';
 import { MIN_IOS_SDK_MAJOR, SDK_MANIFEST_SINCE, purposeStringProblem } from './apple-rules';
 import { ruleChecks } from './rule-checks';
 import { extraChecks } from './extra-checks';
+import { intelChecks } from './intel-checks';
 
 const short = (cat: string) => cat.replace('NSPrivacyAccessedAPICategory', '');
 const list = (xs: string[], n = 6) => xs.slice(0, n).join(', ') + (xs.length > n ? ` +${xs.length - n} more` : '');
@@ -401,6 +402,7 @@ export function binaryChecks(b: BinaryFindings | null, meta?: SubmissionMeta): C
 
   out.push(...ruleChecks(b, meta));
   out.push(...extraChecks(b, meta));
+  out.push(...intelChecks(b, meta));
   return out;
 }
 

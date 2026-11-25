@@ -57,6 +57,8 @@ export type BundleInfo = {
   atsArbitraryLoads: boolean;
   queriesSchemesCount: number;
   queriesSchemes?: string[];
+  /** CFBundleURLTypes → schemes other apps / web pages can open this app with (payment callbacks show up here). */
+  urlSchemes?: string[];
   atsExceptionDomains?: string[];
   usageStrings: Record<string, string>;
 };
@@ -169,6 +171,35 @@ export type BinaryFindings = {
   loginProviders?: { name: string; evidence: string[] }[];
   /** App classes renamed to dictionary words ("AmberBeacon", "CrispCanyon") by a renaming tool. */
   renamedClasses?: { total: number; renamed: number; examples: string[] };
+  /** Signs the app treats reviewers / regions differently (IP geolocation, time zones, Apple IPs, VPN / TestFlight fields). */
+  reviewGates?: { kind: string; value: string; why: string; strength: 'strong' | 'medium' | 'weak'; files: string[] }[];
+  /** Backend API paths found in the app's own code, tagged by purpose. */
+  endpoints?: { path: string; tags: string[]; files: string[] }[];
+  /** On-screen text in non-Latin scripts hidden in code (Hindi, Bengali, Tamil…), with payment words. */
+  uiScripts?: { script: string; samples: string[]; files: string[]; payWords: string[] }[];
+  /** .lproj localizations shipped by the app (Base excluded). */
+  localizations?: string[];
+  /** Asset catalogue + bundled resource names, classified. */
+  assetNames?: {
+    total: number;
+    paymentAppLogos: string[];
+    topUpArt: string[];
+    gamblingArt: string[];
+    otherBrands: { brand: string; files: string[] }[];
+    randomNames: number;
+    sample: string[];
+  };
+  /** App extensions (PlugIns/*.appex). */
+  extensions?: { name: string; point?: string; label: string; bundleId?: string; version?: string; build?: string; hasPrivacyManifest: boolean; entitlements: string[]; problems: string[] }[];
+  /** Diff against the previous upload of the same app. */
+  sinceLast?: {
+    id: string;
+    createdAt: string;
+    version?: string;
+    added: Record<string, string[]>;
+    removed: Record<string, string[]>;
+    notes: string[];
+  };
   /** Decoded Hermes (React Native) bundles. */
   hermes?: { file: string; version: number; strings: number; identifiers: number }[];
   /** UIWebView imported for real (precise), by binary. Empty when parsed and not linked. */

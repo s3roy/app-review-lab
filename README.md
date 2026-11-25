@@ -85,6 +85,24 @@ another part of the build uses it too (legal page, nib, purpose string, bundle i
 - **Live Firebase Remote Config** (opt-in "Fetch live Remote Config", own apps only; or `POST /api/reports/:id/rescan?remoteConfig=1`)
   — fetched as a US reviewer and as a user in India; differences and switched-on decoy keys fail.
 
+### Build intelligence (`src/lib/build-intel.ts`, `intel-checks.ts`)
+
+- **Reviewer / region detection** (2.3.1): IP-geolocation services (ipinfo, ip-api, ipapi, Cloudflare trace…),
+  public-IP lookups, hard-coded time zones (ignored inside tz databases), Apple's 17.0.0.0/8 range, VPN interface
+  checks, jailbreak checks, and app-type fields such as `isReviewer`, `vpnConnected`, `simCountry`, `storefront`.
+- **UPI / wallet payment apps** (3.1.1): LSApplicationQueriesSchemes, `upi://`-style links, payment callback URL
+  schemes, payment-app logos in the asset catalogue, server-sent payment-app lists (`PaymentCheckoutGroup.blockedApps`).
+- **Backend endpoint map**: API paths from the app's own code and first-party URLs, SDK paths filtered, tagged
+  payment / cash-out / games / calls / auth / config / review.
+- **Asset catalogue**: rendition names read from `Assets.car` (CSI headers) plus bundled Lottie / images — payment-app
+  logos, top-up and gambling art, other apps' branding (`Zera_logo` in Zoti), randomised asset names.
+- **On-screen text scripts**: UTF-8 scan for Hindi, Bengali, Tamil, Telugu, Gujarati, Kannada, Malayalam, Odia,
+  Punjabi, Thai text in code, with top-up words (टॉकटाइम = talktime) — even without .lproj localizations.
+- **App extensions**: type (broadcast upload, notification service, widget, VPN…), bundle-id prefix (ITMS-90355),
+  version match (ITMS-90473), own privacy manifest, entitlements.
+- **Since last upload**: diff against the previous upload of the same app — server switches, config keys, SDKs,
+  domains, endpoints, gates, assets, screens / types, renaming, bundle id, team, icon, Firebase project.
+
 ### Obfuscation & encryption (`src/lib/obfuscation.ts`)
 
 Reads `cryptid` from the Mach-O (`LC_ENCRYPTION_INFO`) to spot FairPlay-encrypted App Store downloads, and flags

@@ -364,6 +364,117 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
               </Text>
             </Box>
           )}
+          {binary.sinceLast && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1}>
+                Since the previous upload ({binary.sinceLast.createdAt.slice(0, 16).replace('T', ' ')})
+              </Text>
+              <VStack align="stretch" spacing={0.5}>
+                {binary.sinceLast.notes.map((n) => (
+                  <Text key={n} fontSize="11px" color="#374151">{n}</Text>
+                ))}
+                {Object.entries(binary.sinceLast.added).map(([k, v]) => (
+                  <Text key={`a-${k}`} fontSize="11px" color="#047857" wordBreak="break-all">
+                    + {k}: <Text as="span" fontFamily="mono">{v.slice(0, 12).join(', ')}{v.length > 12 ? ` +${v.length - 12}` : ''}</Text>
+                  </Text>
+                ))}
+                {Object.entries(binary.sinceLast.removed).map(([k, v]) => (
+                  <Text key={`r-${k}`} fontSize="11px" color="#B91C1C" wordBreak="break-all">
+                    − {k}: <Text as="span" fontFamily="mono">{v.slice(0, 12).join(', ')}{v.length > 12 ? ` +${v.length - 12}` : ''}</Text>
+                  </Text>
+                ))}
+                {!binary.sinceLast.notes.length && !Object.keys(binary.sinceLast.added).length && !Object.keys(binary.sinceLast.removed).length && (
+                  <Text fontSize="11px" color="#6B7280">No differences in the recorded data.</Text>
+                )}
+              </VStack>
+            </Box>
+          )}
+          {(binary.reviewGates?.length ?? 0) > 0 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1} color="#B91C1C">
+                Reviewer / region detection
+              </Text>
+              <VStack align="stretch" spacing={0.5}>
+                {binary.reviewGates!.map((g) => (
+                  <Text key={`${g.kind}-${g.value}`} fontSize="11px" color="#374151" wordBreak="break-all">
+                    <Text as="span" fontFamily="mono" fontWeight="600">{g.value}</Text> — {g.why}
+                    <Text as="span" color="#9CA3AF"> · {g.strength} · {g.files.join(', ')}</Text>
+                  </Text>
+                ))}
+              </VStack>
+            </Box>
+          )}
+          {(binary.endpoints?.length ?? 0) > 0 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1}>
+                Backend endpoints ({binary.endpoints!.length})
+              </Text>
+              <VStack align="stretch" spacing={0.5} maxH="220px" overflowY="auto">
+                {binary.endpoints!.slice(0, 120).map((e) => (
+                  <Text key={e.path} fontSize="11px" color="#374151" wordBreak="break-all">
+                    <Text as="span" fontFamily="mono">{e.path}</Text>
+                    {e.tags.length > 0 && <Text as="span" color="#B45309"> · {e.tags.join(', ')}</Text>}
+                  </Text>
+                ))}
+              </VStack>
+            </Box>
+          )}
+          {binary.assetNames && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1}>
+                Bundled assets ({binary.assetNames.total})
+              </Text>
+              <VStack align="stretch" spacing={0.5}>
+                {binary.assetNames.paymentAppLogos.length > 0 && (
+                  <Text fontSize="11px" color="#B91C1C">Payment-app logos: <Text as="span" fontFamily="mono">{binary.assetNames.paymentAppLogos.join(', ')}</Text></Text>
+                )}
+                {binary.assetNames.otherBrands.length > 0 && (
+                  <Text fontSize="11px" color="#B91C1C">Other brands: <Text as="span" fontFamily="mono">{binary.assetNames.otherBrands.map((x) => `${x.brand} (${x.files.join(', ')})`).join(' · ')}</Text></Text>
+                )}
+                {binary.assetNames.gamblingArt.length > 0 && (
+                  <Text fontSize="11px" color="#B45309">Gambling art: <Text as="span" fontFamily="mono">{binary.assetNames.gamblingArt.join(', ')}</Text></Text>
+                )}
+                {binary.assetNames.topUpArt.length > 0 && (
+                  <Text fontSize="11px" color="#B45309">Top-up / currency art: <Text as="span" fontFamily="mono">{binary.assetNames.topUpArt.join(', ')}</Text></Text>
+                )}
+                {binary.assetNames.randomNames > 0 && (
+                  <Text fontSize="11px" color="#6B7280">{binary.assetNames.randomNames} random-looking asset names</Text>
+                )}
+                <Text fontSize="11px" fontFamily="mono" color="#9CA3AF" wordBreak="break-all">{binary.assetNames.sample.slice(0, 40).join(', ')}</Text>
+              </VStack>
+            </Box>
+          )}
+          {(binary.uiScripts?.length ?? 0) > 0 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1}>
+                On-screen text languages {binary.localizations?.length ? `(localized: ${binary.localizations.join(', ')})` : '(hard-coded, no .lproj)'}
+              </Text>
+              <VStack align="stretch" spacing={0.5}>
+                {binary.uiScripts!.map((s) => (
+                  <Text key={s.script} fontSize="11px" color="#374151">
+                    <Text as="span" fontWeight="600">{s.script}</Text>: {s.samples.slice(0, 4).join(' · ')}
+                    {s.payWords.length > 0 && <Text as="span" color="#B91C1C"> · payment words: {s.payWords.join(', ')}</Text>}
+                  </Text>
+                ))}
+              </VStack>
+            </Box>
+          )}
+          {(binary.extensions?.length ?? 0) > 0 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1}>
+                App extensions
+              </Text>
+              <VStack align="stretch" spacing={0.5}>
+                {binary.extensions!.map((x) => (
+                  <Text key={x.name} fontSize="11px" color="#374151">
+                    <Text as="span" fontFamily="mono" fontWeight="600">{x.name}</Text> — {x.label}
+                    <Text as="span" color="#9CA3AF"> · {x.bundleId} {x.version}({x.build})</Text>
+                    {x.problems.length > 0 && <Text as="span" color="#B91C1C"> · {x.problems.join('; ')}</Text>}
+                  </Text>
+                ))}
+              </VStack>
+            </Box>
+          )}
           {(binary.similarApps?.length ?? 0) > 0 && (
             <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
               <Text fontSize="12px" fontWeight="600" mb={1} color="#B91C1C">
