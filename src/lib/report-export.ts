@@ -120,6 +120,17 @@ export function loadRecent(): RecentReview[] {
   }
 }
 
+/** Keep only ids that still exist on the server; returns the pruned list. */
+export function pruneRecent(existing: Set<string>): RecentReview[] {
+  const kept = loadRecent().filter((x) => existing.has(x.id));
+  try {
+    localStorage.setItem(KEY, JSON.stringify(kept));
+  } catch {
+    /* storage blocked */
+  }
+  return kept;
+}
+
 export function pushRecent(r: AnalyzeResponse) {
   if (!r.reviewId) return;
   try {

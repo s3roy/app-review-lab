@@ -8,7 +8,7 @@ import { ResultsPanel } from '@/components/ResultsPanel';
 import { FixturesPanel } from '@/components/FixturesPanel';
 import { RecentPanel, type Row } from '@/components/RecentPanel';
 import type { FixtureMeta } from '@/lib/fixtures';
-import { loadRecent, pushRecent } from '@/lib/report-export';
+import { loadRecent, pruneRecent, pushRecent } from '@/lib/report-export';
 import type { AnalyzeResponse } from '@/lib/types';
 
 type AdminRow = {
@@ -71,8 +71,10 @@ export default function HomePage() {
     {
       fetch('/api/reports', { headers: admin ? { 'x-admin-key': admin } : {} })
         .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Could not load reviews'))))
-        .then((j: { reports: AdminRow[] }) =>
-          setAll(
+        .then((j: { reports: AdminRow[] }) => {
+          // Drop reports deleted on the server from this browser's "recent" list
+          setRecent(pruneRecent(new Set(j.reports.map((x) => x.id))));
+          return setAll(
             j.reports.map((x) => ({
               id: x.id,
               appName: x.appName,
@@ -81,8 +83,8 @@ export default function HomePage() {
               at: x.createdAt,
               sub: [x.hasBinary ? 'IPA stored' : null, x.bundleId, x.fileName, `${x.fail}F ${x.warn}W`].filter(Boolean).join(' · '),
             })),
-          ),
-        )
+          );
+        })
         .catch((e: Error) => toast({ title: e.message, status: 'error', position: 'bottom-right' }));
     }
   }, [openReport, toast]);
