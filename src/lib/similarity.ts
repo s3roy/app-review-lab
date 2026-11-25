@@ -133,6 +133,9 @@ export function compare(a: Fingerprint, b: Fingerprint): { score: number; reason
   let score = weight ? dims.reduce((x, d) => x + d.weight * d.value, 0) / weight : 0;
   // A shared SDK stack alone is common between unrelated apps — below the 0.5 reporting line on its own.
   if (dims.length === 1 && k >= 0) score *= 0.4;
+  // Without type / screen names (renamed or missing), a handful of shared keys is a warning, not proof
+  const sharedKeys = ca.length && cb.length ? shared(ca, cb) : 0;
+  if (!(ta.length && tb.length) && !(sa.length && sb.length) && sharedKeys < 10) score = Math.min(score, 0.75);
   if (a.iconHash && a.iconHash === b.iconHash) {
     score += 0.2;
     reasons.push('identical app icon');
