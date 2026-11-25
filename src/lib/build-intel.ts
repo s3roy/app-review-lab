@@ -234,7 +234,50 @@ export function readCarNames(buf: Buffer): string[] {
     const name = raw.replace(/(@\dx)?(~(iphone|ipad))?\.(png|jpe?g|pdf|svg|heic|gif)$/i, '').replace(/_\d+$/, '');
     if (!/^ZZZZPackedAsset|^(AppIcon|AccentColor)$/.test(name)) names.add(name);
   }
+  // Image-set names ("paytm", "gpay") are the keys of the FACETKEYS tree; rendition file names can differ
+  for (const n of readCarFacetNames(buf)) if (!/^ZZZZPackedAsset|^(AppIcon|AccentColor)$/.test(n)) names.add(n);
   return [...names];
+}
+
+/** Keys of the BOMStore "FACETKEYS" tree — the asset names as written in Xcode's asset catalogue. */
+function readCarFacetNames(buf: Buffer): string[] {
+  try {
+    const u32 = (o: number) => buf.readUInt32BE(o);
+    const indexOff = u32(16);
+    const varsOff = u32(24);
+    const blockCount = u32(indexOff);
+    const block = (i: number): [number, number] | null =>
+      i > 0 && i < blockCount ? [u32(indexOff + 4 + i * 8), u32(indexOff + 8 + i * 8)] : null;
+    let tree: number | undefined;
+    const nVars = u32(varsOff);
+    for (let v = 0, p = varsOff + 4; v < nVars && v < 64; v++) {
+      const idx = u32(p);
+      const len = buf[p + 4]!;
+      if (buf.toString('latin1', p + 5, p + 5 + len) === 'FACETKEYS') tree = idx;
+      p += 5 + len;
+    }
+    const t = tree === undefined ? null : block(tree);
+    if (!t || buf.toString('latin1', t[0], t[0] + 4) !== 'tree') return [];
+    let paths = block(u32(t[0] + 8));
+    // descend to the first leaf, then walk the leaf chain
+    for (let d = 0; paths && d < 16 && buf.readUInt16BE(paths[0]) === 0; d++) paths = block(u32(paths[0] + 12));
+    const out: string[] = [];
+    for (let guard = 0; paths && guard < 5000 && out.length < 20000; guard++) {
+      const [o] = paths;
+      const count = buf.readUInt16BE(o + 2);
+      for (let k = 0; k < count; k++) {
+        const key = block(u32(o + 12 + k * 8 + 4));
+        if (!key) continue;
+        const end = buf.indexOf(0, key[0]);
+        const s = buf.toString('utf8', key[0], Math.min(end === -1 ? key[0] + key[1] : end, key[0] + key[1], key[0] + 128));
+        if (s && /^[^\x00-\x1f]{1,128}$/.test(s)) out.push(s);
+      }
+      paths = block(u32(o + 4));
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 /** Icon-pack / design-tool export names ("famicons_cloud", "iconamoon_profile", "icons8-google-pay", "uil_missed-call"). */

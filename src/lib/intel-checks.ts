@@ -41,8 +41,9 @@ export function intelChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResu
     const logos = b.assetNames?.paymentAppLogos ?? [];
     const serverLists = (b.paymentSignals ?? []).filter((x) => x.kind === 'config-key' && /apps?\b|methods?\b|options?\b/i.test(x.value) && x.why.includes('payment app')).map((x) => x.value);
     const uiOptions = (b.paymentSignals ?? []).filter((x) => x.why === 'payment app offered as an option in the UI').map((x) => `${x.value} (${x.files[0] ?? '?'})`);
+    const codeIds = [...new Set((b.paymentSignals ?? []).filter((x) => x.why === 'payment app id in the code (UPI / wallet app list)').map((x) => x.value))];
     const callback = (b.info?.urlSchemes ?? []).filter((s) => /rzp|razorpay|phonepe|paytm|cashfree|easebuzz|payu|juspay|upi|pay/i.test(s));
-    const any = queried.length + links.length + logos.length + serverLists.length + callback.length + uiOptions.length;
+    const any = queried.length + links.length + logos.length + serverLists.length + callback.length + uiOptions.length + codeIds.length;
     out.push({
       id: '3.1.1-payment-apps',
       section: 'business',
@@ -56,6 +57,7 @@ export function intelChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResu
             callback.length ? `Payment callback URL scheme(s): ${callback.join(', ')} (CFBundleURLTypes).` : '',
             logos.length ? `Payment-app logos in the asset catalogue: ${list(logos, 6)}.` : '',
             uiOptions.length ? `Payment apps offered in the app's screens: ${list(uiOptions, 5)}.` : '',
+            codeIds.length ? `Payment-app ids in the app's code (a "pay with" list): ${list(codeIds, 8)}.` : '',
             serverLists.length ? `Server-sent payment-app lists: ${list(serverLists, 5)}.` : '',
             digitalGoods
               ? 'The app also sells talktime / coins / unlocks — paying for those through UPI or wallets instead of In-App Purchase is a 3.1.1 rejection.'
@@ -96,7 +98,7 @@ export function intelChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResu
       if (brands.length) problems.push(`branding of other apps: ${brands.map((x) => `${x.brand} (${x.files.join(', ')})`).join(' · ')}`);
       if (a.gamblingArt.length) problems.push(`gambling art: ${list(a.gamblingArt, 6)}`);
       if (a.topUpArt.length) problems.push(`top-up / currency art: ${list(a.topUpArt, 6)}`);
-      if (a.randomNames >= 10 && a.randomNames / a.total > 0.3) problems.push(`${a.randomNames} of ${a.total} asset names are random strings (renamed to hide what they show)`);
+      if (a.randomNames >= 30 || (a.randomNames >= 10 && a.randomNames / a.total > 0.3)) problems.push(`${a.randomNames} of ${a.total} asset names are random strings (renamed to hide what they show)`);
       out.push({
         id: 'assets',
         section: 'design',

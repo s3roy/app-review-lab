@@ -66,6 +66,8 @@ const SCHEME_NAMES = /^(upi|phonepe|paytmmp|paytm|tez|gpay|bhim|credpay|cred|mob
 /** Short brand names: only as a standalone word / class prefix — "useRazorpay" is a switch, not an SDK. */
 const RE_SDK_WORD = /(?<![A-Za-z_])((?:Razorpay|Easebuzz|CCAvenue|Instamojo|Cashfree|PhonePe|Paytm|PayU)(?:Checkout|SDK|Kit|PG|Core|Payment|Manager|Delegate)?)(?![a-z])/g;
 
+const RE_PAY_APP_ID = /(?<![A-Za-z_])(g_?pay|google_?pay|GooglePay|GPay|tez|paytm|Paytm|phone_?pe|PhonePe|amazon_?pay|AmazonPay|bhim|BHIM|mobikwik|MobiKwik|freecharge|Freecharge)(?![a-z])/g;
+
 const SDK_NEEDLES: [string, string][] = [
   ['RazorpayCheckout', 'Razorpay'], ['react-native-razorpay', 'Razorpay (RN)'], ['razorpay_flutter', 'Razorpay (Flutter)'],
   ['CashfreePG', 'Cashfree'], ['CFPaymentGateway', 'Cashfree'], ['CashfreePGCoreSDK', 'Cashfree'], ['react-native-cashfree', 'Cashfree (RN)'], ['flutter_cashfree', 'Cashfree (Flutter)'],
@@ -177,6 +179,17 @@ export class PaymentDetector {
       if (suffixed && !uiFile) this.add('sdk', v, 'payment SDK class / module name', /Checkout|SDK|Kit|PG|Core|Payment/.test(v) ? 'strong' : 'medium', where);
       else this.add('word', v, uiFile ? 'payment app offered as an option in the UI' : 'payment app / provider name in the code', 'medium', where);
     });
+    // UPI / wallet app ids used by a "pay with" picker ("gpay", "tez", "paytm", "phonepe", "amazonpay").
+    // Short ids are common words, so they count only when two or more different ones sit in the app's own file.
+    if (!/\.(framework|appex|bundle)\//i.test(where)) {
+      const ids = new Map<string, string>();
+      run(RE_PAY_APP_ID, (v) => {
+        const k = v.toLowerCase().replace(/[^a-z]/g, '').replace(/^googlepay$/, 'gpay').replace(/^tez$/, 'gpay');
+        if (!ids.has(k)) ids.set(k, v);
+      });
+      if (ids.size >= 2)
+        for (const v of ids.values()) this.add('word', v, uiFile ? 'payment app offered as an option in the UI' : 'payment app id in the code (UPI / wallet app list)', 'medium', where);
+    }
     run(RE_CONFIG_KEY, (v) =>
       this.add('config-key', v, 'config key for a payment page', new RegExp(`(${TOPUP})`, 'i').test(v) ? 'strong' : 'medium', where),
     );
