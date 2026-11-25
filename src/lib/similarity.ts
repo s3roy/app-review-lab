@@ -56,8 +56,10 @@ function distinctiveTypes(xs: string[]): string[] {
   return [...new Set(xs.filter((x) => !x.endsWith('.CodingKeys') && !GENERIC.test(x.split('.').pop()!)))];
 }
 /** Config keys of one or two short words ("appurl", "banned") are common; longer ones identify a codebase. */
+/** Debug / sandbox toggles ship inside SDKs (Adjust, Facebook, Firebase) — every app has them. */
+const SDK_DEBUG_KEY = /debug|sandbox|staging|logging|logger|verbose|testmode|devmode|isdev/;
 function distinctiveKeys(xs: string[]): string[] {
-  return [...new Set(xs.filter((x) => x.length >= 9))];
+  return [...new Set(xs.filter((x) => x.length >= 9 && !SDK_DEBUG_KEY.test(x)))];
 }
 
 /** Shared names needed for full similarity: `cap` for big apps, ~half the smaller app for small ones (at least `floor`). */
@@ -99,7 +101,7 @@ export function compare(a: Fingerprint, b: Fingerprint): { score: number; reason
   if (ca.length && cb.length) {
     const n = shared(ca, cb);
     dims.push({ weight: 0.3, value: Math.min(1, n / saturation(ca, cb, 12)) });
-    if (n >= 4) reasons.push(`${n} config keys in common (${ca.filter((x) => cb.includes(x)).slice(0, 4).join(', ')}…)`);
+    if (n >= 2) reasons.push(`${n} config keys in common (${ca.filter((x) => cb.includes(x)).slice(0, 4).join(', ')}…)`);
   }
   const sa = renamed ? [] : distinctiveTypes(a.screens);
   const sb = renamed ? [] : distinctiveTypes(b.screens);
@@ -129,8 +131,8 @@ export function compare(a: Fingerprint, b: Fingerprint): { score: number; reason
 
   const weight = dims.reduce((x, d) => x + d.weight, 0);
   let score = weight ? dims.reduce((x, d) => x + d.weight * d.value, 0) / weight : 0;
-  // A shared SDK stack alone is common between unrelated apps — never more than a warning.
-  if (dims.length === 1 && k >= 0) score *= 0.6;
+  // A shared SDK stack alone is common between unrelated apps — below the 0.5 reporting line on its own.
+  if (dims.length === 1 && k >= 0) score *= 0.4;
   if (a.iconHash && a.iconHash === b.iconHash) {
     score += 0.2;
     reasons.push('identical app icon');
@@ -173,8 +175,9 @@ export async function findSimilar(fp: Fingerprint, excludeId?: string): Promise<
   const best = new Map<string, { id: string; appName: string; bundleId?: string; createdAt: string; score: number; reasons: string[] }>();
   for (const other of all) {
     if (other.id === excludeId || other.id === fp.id) continue;
-    // Same bundle id AND same name = an earlier version of this app. Same id under another name is a reskin.
-    if (fp.bundleId && other.bundleId === fp.bundleId && other.appName.toLowerCase() === fp.appName.toLowerCase()) continue;
+    // Same bundle id under another name is a reskin and is compared.
+    // Same name under another bundle id = a dev / prod variant of the same app (reskins change the name).
+    if (other.appName.trim().toLowerCase() === fp.appName.trim().toLowerCase()) continue;
     const { score, reasons } = compare(fp, other);
     if (score < 0.5) continue;
     const key = other.bundleId ?? other.appName;
