@@ -163,6 +163,29 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
             : 'Automated gates look clear. Run live device QA before App Review.'}
       </Text>
 
+      {binary?.obfuscation && binary.obfuscation.verdict !== 'none' && (
+        <Box
+          border="1px solid"
+          borderColor={binary.obfuscation.verdict === 'possible' ? '#FCD34D' : '#FCA5A5'}
+          bg={binary.obfuscation.verdict === 'possible' ? '#FFFBEB' : '#FEF2F2'}
+          borderRadius="8px"
+          px={4}
+          py={3}
+          mb={4}
+        >
+          <Text fontSize="13px" fontWeight="700" color={binary.obfuscation.verdict === 'possible' ? '#92400E' : '#991B1B'}>
+            {binary.obfuscation.verdict === 'encrypted'
+              ? 'Encrypted App Store download — most checks cannot see inside this binary'
+              : binary.obfuscation.verdict === 'likely'
+                ? 'Build looks obfuscated — string-based checks are blind, passes shown as unknown'
+                : 'Build may be partly obfuscated — treat string-based passes with caution'}
+          </Text>
+          <Text fontSize="12px" color="#4B5563" mt={1} lineHeight="1.5">
+            {binary.obfuscation.reasons.join(' ')}
+          </Text>
+        </Box>
+      )}
+
       {summary.deductions && (
         <Text fontSize="12px" color="#6B7280" mt={-3} mb={5} lineHeight="1.6">
           Score = 100

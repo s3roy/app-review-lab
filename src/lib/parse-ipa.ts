@@ -17,6 +17,7 @@ import {
 } from './apple-rules';
 import { PaymentDetector, classifyUrl } from './payment-detect';
 import { RuleScanner } from './content-rules';
+import { analyzeObfuscation } from './obfuscation';
 import { ConfigScanner, namesFromLegalPage, namesFromPurposeStrings, type IdentityName } from './config-schema';
 import { isDict, parseMobileProvision, parsePlist, str, strArr, type PlistDict } from './plist';
 
@@ -387,7 +388,10 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
     if (!macho && !isMain && !TEXT_EXT.test(name)) continue;
     budget -= size;
     f.scannedFiles++;
-    if (isMain) f.executableBytes = size;
+    if (isMain) {
+      f.executableBytes = size;
+      if (macho) f.obfuscation = analyzeObfuscation(buf);
+    }
     scanInto(f, buf, macho || isMain, !macho, name.slice(name.lastIndexOf('/', app.length - 1) + 1));
     if (!macho && !isMain) continue;
     const owner = bundleRootOf(name) ?? app;

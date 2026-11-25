@@ -31,6 +31,7 @@ export function toMarkdown(r: AnalyzeResponse, link?: string): string {
     }
     if (b.provisioning) lines.push(`- Signing: ${b.provisioning.kind} · ${b.provisioning.name ?? ''}`);
     if (b.sdks.length) lines.push(`- Frameworks: ${b.sdks.map((s) => s.name).join(', ')}`);
+    if (b.obfuscation && b.obfuscation.verdict !== 'none') lines.push(`- **Obfuscation: ${b.obfuscation.verdict}** — ${b.obfuscation.reasons.join(' ')}`);
     if (b.webDomains?.length) lines.push(`- Web domains: ${b.webDomains.join(', ')}`);
     if (b.configFlags?.length) {
       lines.push('', '### Server-controlled switches', '');

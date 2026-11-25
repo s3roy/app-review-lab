@@ -340,6 +340,37 @@ export function binaryChecks(b: BinaryFindings | null, meta?: SubmissionMeta): C
     automatable: 'full',
   });
 
+  // —— Obfuscation / encryption: can the string checks be trusted at all? ——
+  const ob = b.obfuscation;
+  if (ob) {
+    const metrics = `${(ob.stringDensity * 100).toFixed(1)} % readable bytes, ${Math.round(ob.randomIdentifierRatio * 100)} % random-looking names (${ob.identifiersSampled} sampled). Normal apps: 9–16 % and 1–6 %.`;
+    out.push(
+      ob.verdict === 'encrypted'
+        ? {
+            id: 'obfuscation-encrypted', section: 'performance', guideline: 'Build can be analysed', title: 'Not a FairPlay-encrypted App Store download', status: 'fail',
+            detail: `${ob.reasons.join(' ')} Strings, symbols and SDK code are unreadable, so most checks here are unknown, and an App Store download cannot be re-submitted. Upload the .ipa exported from Xcode (Distribute App → App Store Connect) or the .xcarchive.`,
+            automatable: 'full',
+          }
+        : ob.verdict === 'likely'
+          ? {
+              id: 'obfuscation-likely', section: 'performance', guideline: 'Build can be analysed · obfuscation', title: 'Not obfuscated (static checks reliable)', status: 'warn',
+              detail: `${ob.reasons.join(' ')} ${metrics} Checks that look for strings and names cannot see through this, so their passes are marked unknown. App Review runs the app, and hidden payment or decoy logic found behind obfuscation is treated as deliberate (2.3.1, 5.6). Obfuscation itself is allowed — consider uploading an un-obfuscated archive here for a reliable pre-flight.`,
+              automatable: 'partial',
+            }
+          : ob.verdict === 'possible'
+            ? {
+                id: 'obfuscation-possible', section: 'performance', guideline: 'Build can be analysed · obfuscation', title: 'Not obfuscated (static checks reliable)', status: 'warn',
+                detail: `${ob.reasons.join(' ')} ${metrics} Some string-based checks may be missing things — treat passes with caution.`,
+                automatable: 'partial',
+              }
+            : {
+                id: 'obfuscation', section: 'performance', guideline: 'Build can be analysed', title: 'Not obfuscated (static checks reliable)', status: 'pass',
+                detail: `No obfuscation or encryption detected: ${metrics}`,
+                automatable: 'full',
+              },
+    );
+  }
+
   out.push(...ruleChecks(b, meta));
   return out;
 }

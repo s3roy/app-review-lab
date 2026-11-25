@@ -21,6 +21,13 @@ def kv(d: dict) -> str:
 
 def s(v): return f'<string>{v}</string>'
 
+def macho_header(encrypted=False):
+    import struct
+    if not encrypted:
+        return struct.pack('<8I', 0xfeedfacf, 0x0100000c, 0, 2, 0, 0, 0, 0)
+    lc = struct.pack('<6I', 0x2c, 24, 0x4000, 0x1000, 1, 0)  # LC_ENCRYPTION_INFO_64, cryptid = 1
+    return struct.pack('<8I', 0xfeedfacf, 0x0100000c, 0, 2, 1, len(lc), 0, 0) + lc
+
 def manifest(api_types=(), tracking=False):
     apis = ''.join(f'<dict><key>NSPrivacyAccessedAPIType</key>{s(t)}<key>NSPrivacyAccessedAPITypeReasons</key><array>{s("CA92.1")}</array></dict>' for t in api_types)
     return plist(kv({'NSPrivacyTracking': '<true/>' if tracking else '<false/>', 'NSPrivacyTrackingDomains': '<array/>',
@@ -158,6 +165,18 @@ NEW = {
             '_rupeeToCoin', '_coinBalance', '_vipPlan', '_minWithdrawAmount', '_betAmount', '_spinWheel', '_randomVideoCall', '_chatUnlockPrice',
             '_isIdfaReadingEnabled', '_isSkanAttributionEnabled', 'SKStoreReviewController', 'requestReview']) + b'\x00',
         'Payload/Kavo.app/MemoNotes-privacy-policy.html': '<html><head><title>MemoNotes Privacy Policy</title></head><body>Privacy</body></html>',
+    }),
+    '26-obfuscated-build.ipa': ('WARN obfuscated: look-alike names + string-decrypt stub', lambda: {
+        'Payload/Nimo.app/Info.plist': base_info('Nimo'),
+        'Payload/Nimo.app/PrivacyInfo.xcprivacy': manifest(),
+        'Payload/Nimo.app/Nimo': macho_header() + b'\x00WKWebView\x00datadiv_decode0\x00datadiv_decode1\x00' + b'\x00'.join(
+            (''.join('lI'[(i >> k) & 1] for k in range(10)) + str(i % 7)).encode() for i in range(40)) + b'\x00' + b'\x00'.join(
+            (''.join('O0'[(i >> k) & 1] for k in range(9))).encode() for i in range(30)) + b'\x00',
+    }),
+    '27-fairplay-encrypted.ipa': ('FAIL App Store download (FairPlay-encrypted)', lambda: {
+        'Payload/Store.app/Info.plist': base_info('Store'),
+        'Payload/Store.app/PrivacyInfo.xcprivacy': manifest(),
+        'Payload/Store.app/Store': macho_header(encrypted=True) + bytes((i * 131 + 17) % 256 for i in range(4096)),
     }),
 }
 

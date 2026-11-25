@@ -42,6 +42,14 @@ virtual currency, cash-out, betting, random chat, pay-to-unlock, region switches
 (bundle name, purpose strings, bundled privacy/terms pages, screen prefixes) are compared to catch reused or
 decoy builds and privacy policies written for another app.
 
+### Obfuscation & encryption (`src/lib/obfuscation.ts`)
+
+Reads `cryptid` from the Mach-O (`LC_ENCRYPTION_INFO`) to spot FairPlay-encrypted App Store downloads, and flags
+obfuscated builds by named protectors (iXGuard, Arxan, Promon, Hikari, OLLVM, Appdome, Zimperium…), string-decrypt
+stubs (`datadiv_decode`), look-alike identifiers (`lIlIlI`, `O0O0O0`), readable-string density and the share of
+random-looking names (calibrated: normal binaries 9–16 % readable, 1–6 % random). When a build is encrypted or
+likely obfuscated, string-based passes become "unknown" and the score drops (−20 / −15 / −5).
+
 ### Content rules (`src/lib/content-rules.ts`)
 
 Reviewer / region detection (IP-geo APIs, Cupertino timezone, Apple 17.0.0.0/8), hot-patching (JSPatch,
@@ -71,7 +79,7 @@ Rule data lives in `src/lib/apple-rules.ts`; binary checks in `src/lib/binary-ch
 
 ## Fixtures
 
-`python3 scripts/make-fixtures.py` regenerates the 25 sample IPAs in `public/fixtures/`, one per check.
+`python3 scripts/make-fixtures.py` regenerates the 27 sample IPAs in `public/fixtures/`, one per check.
 
 ## Not Apple
 

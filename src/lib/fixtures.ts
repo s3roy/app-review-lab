@@ -61,5 +61,7 @@ export const FIXTURES: FixtureMeta[] = [
   { file: '22-hidden-web-payments.ipa', note: 'Web pay hidden 10 ways + isAudit', expect: 'Fail · 3.1.1 web · 2.3.1' },
   { file: '23-sdk-noise-clean.ipa', note: 'StoreKit/FB/Adjust plumbing only', expect: 'Pass · no false alarm' },
   { file: '25-server-decoy-config.ipa', note: 'Decoy switch + payment-route config', expect: 'Fail · 2.3.1 decoy · identity' },
+  { file: '26-obfuscated-build.ipa', note: 'Obfuscated (look-alike names, decrypt stub)', expect: 'Warn · obfuscation' },
+  { file: '27-fairplay-encrypted.ipa', note: 'App Store download (FairPlay)', expect: 'Fail · encrypted' },
   { file: '24-everything-risky.ipa', note: 'Talktime/live app: every content rule', expect: 'Fail · many' },
 ];

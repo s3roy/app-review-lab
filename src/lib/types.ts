@@ -144,6 +144,18 @@ export type BinaryFindings = {
   associatedDomains?: string[];
   /** Which files each matched string was found in (paths from the .app, max 5 per string). */
   hitLocations?: Record<string, string[]>;
+  /** Main-binary obfuscation / FairPlay-encryption analysis — when set to likely/encrypted, string checks are blind. */
+  obfuscation?: {
+    encrypted: boolean;
+    stringDensity: number;
+    identifiersSampled: number;
+    randomIdentifierRatio: number;
+    homoglyphIdentifiers: number;
+    obfuscators: string[];
+    decryptStubs: string[];
+    verdict: 'none' | 'possible' | 'likely' | 'encrypted';
+    reasons: string[];
+  };
   scannedFiles: number;
   parseNotes: string[];
 };

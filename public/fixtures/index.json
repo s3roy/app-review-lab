@@ -1,5 +1,5 @@
 {
-  "count": 25,
+  "count": 27,
   "fixtures": [
     {
       "file": "01-clean-pass.ipa",
@@ -150,6 +150,18 @@
       "note": "FAIL decoy switch + payment-route config + other app names",
       "size": 1534,
       "url": "/fixtures/25-server-decoy-config.ipa"
+    },
+    {
+      "file": "26-obfuscated-build.ipa",
+      "note": "WARN obfuscated: look-alike names + string-decrypt stub",
+      "size": 1257,
+      "url": "/fixtures/26-obfuscated-build.ipa"
+    },
+    {
+      "file": "27-fairplay-encrypted.ipa",
+      "note": "FAIL App Store download (FairPlay-encrypted)",
+      "size": 1365,
+      "url": "/fixtures/27-fairplay-encrypted.ipa"
     }
   ]
 }

@@ -19,7 +19,14 @@ function add(
  *  warn: 3 when fully automatable, 1 when partial, 0 for checks that always need a human (they warn on every app)
  */
 const UPLOAD_BLOCKERS = /^(ITMS-|sdk$|signing$|launch$|size$)/;
+const OBFUSCATION_POINTS: Record<string, number> = { 'obfuscation-encrypted': 20, 'obfuscation-likely': 15, 'obfuscation-possible': 5 };
+/** Checks whose "pass" only means "nothing readable was found" — unknown when the binary is obfuscated / encrypted. */
+const STRING_BASED = new Set([
+  '1.1', '2.5.1', '3.1.1', '4.8', '5.1-secrets', 'ITMS-90683', 'ITMS-90809', '3.1.1-web', '2.3.1-gate', 'ITMS-91053',
+  '5.1.1-delete', '3.1.1-restore', '3.1.2-terms', '5.1.1-privacy-link', '5.1.2-idfa', '5.1.2-ad-sdk',
+]);
 function penalty(c: CheckResult): number {
+  if (c.id in OBFUSCATION_POINTS) return OBFUSCATION_POINTS[c.id]!;
   if (c.status === 'fail') return UPLOAD_BLOCKERS.test(c.id) ? 20 : 12;
   if (c.status === 'warn') return c.automatable === 'full' ? 3 : c.automatable === 'partial' ? 1 : 0;
   return 0;
@@ -361,6 +368,17 @@ export function runChecks(
   });
 
   checks.push(...binaryChecks(binary, meta));
+
+  // An obfuscated / encrypted build must not look clean just because nothing was readable.
+  const blind = binary?.obfuscation?.verdict === 'likely' || binary?.obfuscation?.verdict === 'encrypted';
+  if (blind) {
+    for (const c of checks) {
+      if (c.status === 'pass' && STRING_BASED.has(c.id)) {
+        c.status = 'info';
+        c.detail = `Unknown — ${binary!.obfuscation!.verdict === 'encrypted' ? 'binary is encrypted' : 'binary looks obfuscated'}, so "nothing found" proves nothing. (${c.detail})`;
+      }
+    }
+  }
 
   const pass = checks.filter((c) => c.status === 'pass').length;
   const warn = checks.filter((c) => c.status === 'warn').length;
