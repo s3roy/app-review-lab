@@ -27,6 +27,7 @@ import { PaymentDetector, classifyUrl } from './payment-detect';
 import { RuleScanner } from './content-rules';
 import { analyzeObfuscation } from './obfuscation';
 import { demangleObjCSwiftName, importBaseName, libShortName, parseMachO, viewControllers, type MachOInfo } from './macho';
+import { analyzeReachability } from './reachability';
 import { IntelScanner, classifyAssets, extensionLabel, readCarNames } from './build-intel';
 import { parseNib } from './nib';
 import { isHermes, parseHermes } from './hermes';
@@ -510,6 +511,7 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
   const evImports = [...new Set(Object.values(BACKGROUND_EVIDENCE).flatMap((x) => x.imports))];
   const evSelectors = [...new Set(Object.values(BACKGROUND_EVIDENCE).flatMap((x) => x.selectors))];
   let mainMo: MachOInfo | null = null;
+  let mainBuf: Buffer | null = null;
   let mainWhere = '';
   f.binaries = [];
   let budget = MAX_TOTAL_SCAN;
@@ -564,6 +566,8 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
       });
       if (isMain) {
         mainMo = mo;
+        mainBuf = buf;
+        f.remoteCode = detectRemoteCode(f, mo, buf, has, sel);
         mainWhere = where;
         f.preciseImports = true;
       }
@@ -695,7 +699,7 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
     f.stringsHits.loginSdkHints = precise;
   }
 
-  analyzeAppCode(f, app, entries, read, mainMo, mainWhere);
+  analyzeAppCode(f, app, entries, read, mainMo, mainWhere, mainBuf);
   return f;
 }
 
@@ -718,6 +722,7 @@ function analyzeAppCode(
   read: (p: string) => Buffer | null,
   mo: MachOInfo | null,
   mainWhere: string,
+  mainBuf: Buffer | null = null,
 ) {
   const screens: NonNullable<BinaryFindings['screens']> = [];
   const objc = (mo?.objcClasses ?? []).map(demangleObjCSwiftName);
@@ -823,6 +828,35 @@ function analyzeAppCode(
   };
   if (!renamed) for (const [pre, n] of prefixes) if (n >= 3 && confirmed(pre)) names.push({ name: pre, source: `${n} app classes named ${pre}…` });
   f.identityNames = names.filter((n, i) => names.findIndex((x) => x.name.toLowerCase() === n.name.toLowerCase() && x.source === n.source) === i).slice(0, 30);
+
+  // Reachability: which screens code really opens (calls / address loads in the arm64 code), which only a
+  // storyboard opens, which are created by name from a string, and which nothing opens
+  if (mo && mainBuf && appModule && !mo.encrypted) {
+    try {
+      const nibNames = new Set(nibClasses.map((n) => n.name));
+      const r = analyzeReachability(mainBuf, mo, appTypes, nibNames, appModule);
+      if (r.types.length) {
+        const byFull = new Map(r.types.map((t) => [t.name, t]));
+        const rows = screens
+          .filter((s) => s.kind !== 'nib' || s.module === appModule)
+          .map((s) => {
+            const t = byFull.get(s.name);
+            const reach = s.kind === 'nib' ? (t?.reach === 'code' ? 'code' : 'storyboard') : (t?.reach ?? 'unreferenced');
+            return { name: s.name, kind: s.kind, reach, refs: t?.refs ?? 0, byName: t?.byName };
+          });
+        const ns = mo.imports.some((i) => /^_?NSClassFromString$/.test(importBaseName(i.name)));
+        f.reachability = {
+          screens: rows.slice(0, 250),
+          types: r.types.length,
+          unreferencedTypes: r.types.filter((t) => t.reach === 'unreferenced').length,
+          nsClassFromString: ns,
+          storyboardById: mo.selectors.has('instantiateViewControllerWithIdentifier:'),
+        };
+      } else if (r.note) f.parseNotes.push(`Reachability skipped: ${r.note}.`);
+    } catch (e) {
+      f.parseNotes.push(`Reachability failed: ${(e as Error).message}`);
+    }
+  }
 
   // Obfuscation cross-check: nibs instantiate app classes that the binary no longer names
   const appNib = nibClasses.filter((n) => n.module === appModule);
@@ -1085,4 +1119,63 @@ function noteUrl(f: BinaryFindings, url: string, where: string) {
     if (!p && f.paymentUrls!.length < 100) f.paymentUrls!.push((p = { url, reason: c.why, files: [] }));
     if (p && p.files.length < 3 && !p.files.includes(where)) p.files.push(where);
   }
+}
+
+/**
+ * Code that downloads or runs code after review (2.5.2): hot-patch engines (JSPatch, Rollout, OCRunner, MangoFix,
+ * Wax / Lua), JavaScriptCore evaluateScript in the app's own code, OTA bundle updaters (CodePush, Expo Updates),
+ * dlopen / NSBundle loading of downloaded frameworks.
+ */
+function detectRemoteCode(
+  f: BinaryFindings,
+  mo: MachOInfo,
+  buf: Buffer,
+  has: (x: string) => boolean,
+  sel: (x: string) => boolean,
+): NonNullable<BinaryFindings['remoteCode']> {
+  const out: NonNullable<BinaryFindings['remoteCode']> = [];
+  const classes = new Set(mo.objcClasses.map((c) => demangleObjCSwiftName(c).name));
+  const swiftMods = new Set(mo.swiftTypes.map((t) => t.module).filter(Boolean) as string[]);
+  const sdk = (re: RegExp) => f.sdks.find((s) => re.test(s.name))?.name;
+  const str = (s: string) => buf.indexOf(s, 0, 'latin1') !== -1;
+  const add = (name: string, evidence: string, severity: 'fail' | 'warn' | 'info', why: string) => out.push({ name, evidence, severity, why });
+
+  const hotPatch: [string, string[], string[], RegExp][] = [
+    ['JSPatch', ['JPEngine', 'JPBoxing'], ['JSPatch', 'jspatch.com'], /^JSPatch/i],
+    ['Rollout.io', ['ROXCore', 'Rollout', 'RolloutTweaks'], ['rollout.io'], /^Rollout/i],
+    ['OCRunner', ['ORInterpreter', 'MFOCRunner'], ['OCRunner'], /^OCRunner/i],
+    ['MangoFix', ['MFContext', 'MFInterpreter'], ['MangoFix'], /^MangoFix/i],
+    ['Wax (Lua)', ['WaxPatch'], ['wax_start', 'wax_runLuaString'], /^wax/i],
+    ['DynamicCocoa / OCEval', ['DCInterpreter', 'OCEval'], ['DynamicCocoa'], /^(DynamicCocoa|OCEval)/i],
+  ];
+  for (const [name, cls, strs, sdkRe] of hotPatch) {
+    const c = cls.find((x) => classes.has(x) || has(x));
+    const s = c ? undefined : strs.find(str);
+    const k = sdk(sdkRe);
+    if (c || s || k) add(name, c ? `class ${c}` : k ? `${k}.framework` : `string "${s}"`, 'fail', 'hot-patch engine — replaces native code with scripts downloaded after review (Apple rejects these outright)');
+  }
+  if (has('luaL_loadbuffer') || has('luaL_loadstring') || has('lua_pcall')) add('Lua interpreter', 'imports lua_pcall / luaL_load*', 'warn', 'embedded script interpreter — scripts must ship in the bundle, not be downloaded to change features');
+
+  // JavaScriptCore used by the app's own code (React Native uses Hermes / JSC inside its frameworks)
+  if ((has('JSContext') || classes.has('JSContext')) && (sel('evaluateScript:') || sel('evaluateScript:withSourceURL:'))) {
+    const jsUrl = (f.webUrls ?? []).find((u) => /\.js(\?|#|$)/i.test(u.url))?.url;
+    if (jsUrl) add('JavaScriptCore + remote script', `JSContext + evaluateScript: and ${jsUrl}`, 'fail', 'downloads a script and runs it in JavaScriptCore — features change after review (2.5.2)');
+    else add('JavaScriptCore', 'JSContext + evaluateScript: in the main binary', 'warn', 'runs JavaScript inside the app — fine for bundled scripts, a 2.5.2 rejection if the script is downloaded to add features');
+  }
+  // OTA bundle updates
+  const codePush = classes.has('CodePush') || sdk(/^CodePush/i) || (str('codepush.appcenter.ms') ? 'codepush.appcenter.ms' : '');
+  if (codePush) add('CodePush', typeof codePush === 'string' ? codePush : 'class CodePush', 'warn', 'over-the-air JS updates — allowed only for fixes that do not change the app\'s features (3.3.1(b) / 2.5.2)');
+  const expo = classes.has('EXUpdatesAppController') || swiftMods.has('EXUpdates') || sdk(/^EXUpdates/i) || (str('u.expo.dev') ? 'u.expo.dev' : '');
+  if (expo) add('Expo Updates', typeof expo === 'string' ? expo : 'EXUpdates', 'info', 'over-the-air JS updates — keep them to fixes; new features must go through review');
+  if (str('.jsbundle') && /https?:\/\/[^\s"']+\.jsbundle/.test(buf.toString('latin1', 0, Math.min(buf.length, 64 * 1024 * 1024)))) {
+    add('Remote JS bundle', 'http(s) URL ending in .jsbundle', 'fail', 'React Native bundle downloaded from a server — the reviewed JS is not what users run');
+  }
+  // Loading compiled code at runtime
+  if (has('dlopen') && (str('/Documents/') || str('Library/Caches/')) && str('.framework')) {
+    add('dlopen of downloaded frameworks', 'dlopen + Documents / Caches path + .framework', 'warn', 'loads native code from a writable folder — code-signing blocks it on device, and App Review rejects the attempt');
+  }
+  if (sel('loadAndReturnError:') && sel('bundleWithPath:') && (str('/Documents/') || str('Library/Caches/'))) {
+    add('NSBundle loading', 'bundleWithPath: + loadAndReturnError: with a writable path', 'warn', 'loads a code bundle at runtime');
+  }
+  return out;
 }

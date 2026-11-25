@@ -389,6 +389,39 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
               </VStack>
             </Box>
           )}
+          {binary.reachability && binary.reachability.screens.some((x) => x.reach !== 'code') && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1} color="#B45309">
+                Screens not opened by code ({binary.reachability.screens.filter((x) => x.reach !== 'code').length} of {binary.reachability.screens.length})
+              </Text>
+              <VStack align="stretch" spacing={0.5}>
+                {binary.reachability.screens
+                  .filter((x) => x.reach !== 'code')
+                  .map((x) => (
+                    <Text key={x.name} fontSize="11px" color="#374151">
+                      <Text as="span" fontFamily="mono" fontWeight="600">{x.name}</Text> —{' '}
+                      {x.reach === 'by-name' ? `created by name ("${x.byName}")` : x.reach === 'storyboard' ? 'only from a storyboard / nib' : 'nothing opens it'}
+                      <Text as="span" color="#9CA3AF"> · {x.kind}</Text>
+                    </Text>
+                  ))}
+              </VStack>
+            </Box>
+          )}
+          {(binary.remoteCode?.length ?? 0) > 0 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1} color="#B91C1C">
+                Downloaded / interpreted code
+              </Text>
+              <VStack align="stretch" spacing={0.5}>
+                {binary.remoteCode!.map((x) => (
+                  <Text key={x.name} fontSize="11px" color="#374151">
+                    <Text as="span" fontWeight="600">{x.name}</Text> — {x.why}
+                    <Text as="span" color="#9CA3AF"> · {x.evidence}</Text>
+                  </Text>
+                ))}
+              </VStack>
+            </Box>
+          )}
           {(binary.reviewGates?.length ?? 0) > 0 && (
             <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
               <Text fontSize="12px" fontWeight="600" mb={1} color="#B91C1C">

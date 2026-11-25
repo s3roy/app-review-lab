@@ -103,6 +103,19 @@ another part of the build uses it too (legal page, nib, purpose string, bundle i
 - **Since last upload**: diff against the previous upload of the same app — server switches, config keys, SDKs,
   domains, endpoints, gates, assets, screens / types, renaming, bundle id, team, icon, Firebase project.
 
+### Reachability & downloaded code (`src/lib/reachability.ts`)
+
+- **Screens nothing opens**: one pass over the arm64 `__text` finds calls (BL / B) to each Swift type's metadata
+  accessor and address loads (ADRP + ADD / LDR) of its own metadata, descriptor and ObjC class object; plus
+  `__objc_classrefs`, mangled type names used by code in `__swift5_typeref` (generic instantiations like
+  `UIHostingController<RootView>`; stored-property types are skipped) and storyboard / nib classes. Each screen
+  is *opened by code*, *storyboard only*, *by name* (its `Module.Type` name is a string literal — NSClassFromString)
+  or *opened by nothing*. Validated on a test app compiled at -Onone / -O / -Osize (`scripts/assets/ReachTest.swift`,
+  fixture 31) and on real builds (~40 ms per binary).
+- **2.5.2 downloaded code**: JSPatch, Rollout, OCRunner, MangoFix, Wax / Lua, JavaScriptCore `evaluateScript:` in the
+  app's own code (fail when a `.js` URL ships too), CodePush / Expo Updates, remote `.jsbundle` URLs, `dlopen` /
+  NSBundle loading from writable folders.
+
 ### Obfuscation & encryption (`src/lib/obfuscation.ts`)
 
 Reads `cryptid` from the Mach-O (`LC_ENCRYPTION_INFO`) to spot FairPlay-encrypted App Store downloads, and flags

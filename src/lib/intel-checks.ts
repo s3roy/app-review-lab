@@ -148,6 +148,50 @@ export function intelChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResu
     }
   }
 
+  // —— Screens nothing opens / opened only by name ——
+  {
+    const r = b.reachability;
+    if (r && r.screens.length) {
+      const PAYISH = /(Recharge|TopUp|Topup|Talktime|TalkTime|Wallet|Coin|Diamond|Bean|Cashier|Checkout|WebPay|H5|Payment|Withdraw|Payout|Vip|VIP|Store|Shop|Game|Bet|Spin|Lucky|Live|Stream|Random|Match|Call)/;
+      const byName = r.screens.filter((x) => x.reach === 'by-name');
+      const none = r.screens.filter((x) => x.reach === 'unreferenced');
+      const story = r.screens.filter((x) => x.reach === 'storyboard');
+      const hiddenPay = [...byName, ...none].filter((x) => PAYISH.test(x.name));
+      const gated = (b.configFlags ?? []).some((x) => x.category === 'decoy');
+      out.push({
+        id: '2.3.1-hidden-screens',
+        section: 'performance',
+        guideline: '2.3.1 Hidden features · unreachable screens',
+        title: 'Every screen is reachable in the reviewed app',
+        status: hiddenPay.length && (byName.length || gated) ? 'fail' : hiddenPay.length || byName.length ? 'warn' : none.length ? 'info' : 'pass',
+        detail: `${r.screens.length} screens checked in the arm64 code: ${r.screens.filter((x) => x.reach === 'code').length} opened by code, ${story.length} only by storyboard / nib, ${byName.length} only by name, ${none.length} opened by nothing.${
+          byName.length ? ` Created from a string: ${list(byName.map((x) => `${x.name} ("${x.byName}")`), 6)}${r.nsClassFromString ? ' — the app imports NSClassFromString' : ''}. A class name that arrives from the server opens screens the reviewer never sees.` : ''
+        }${none.length ? ` Never opened: ${list(none.map((x) => x.name), 8)} — dead code, or reached only by name / server switch.` : ''}${
+          hiddenPay.length ? ` Payment / live / game screens among them: ${list(hiddenPay.map((x) => x.name), 6)}.` : ''
+        }${r.storyboardById ? ' Storyboard screens can also be opened by identifier string (instantiateViewControllerWithIdentifier:).' : ''} (${r.unreferencedTypes} of ${r.types} app types have no reference; namespaces and static helpers are normal there.)`,
+        automatable: 'partial',
+      });
+    }
+  }
+
+  // —— Downloaded / interpreted code (2.5.2) ——
+  {
+    const rc = b.remoteCode ?? [];
+    if (b.preciseImports) {
+      out.push({
+        id: '2.5.2-remote-code',
+        section: 'performance',
+        guideline: '2.5.2 Software requirements · downloaded code',
+        title: 'No code downloaded or patched after review',
+        status: rc.some((x) => x.severity === 'fail') ? 'fail' : rc.some((x) => x.severity === 'warn') ? 'warn' : rc.length ? 'info' : 'pass',
+        detail: rc.length
+          ? `${rc.map((x) => `${x.name} (${x.evidence}) — ${x.why}`).join(' · ')}.`
+          : 'No hot-patch engines (JSPatch, Rollout, OCRunner, MangoFix, Wax), JavaScriptCore evaluateScript in app code, OTA bundle updaters, remote .jsbundle URLs or runtime framework loading found.',
+        automatable: 'partial',
+      });
+    }
+  }
+
   // —— Since last upload ——
   {
     const d = b.sinceLast;

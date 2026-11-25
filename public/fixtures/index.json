@@ -1,5 +1,5 @@
 {
-  "count": 30,
+  "count": 31,
   "fixtures": [
     {
       "file": "01-clean-pass.ipa",
@@ -180,6 +180,12 @@
       "note": "FAIL signed entitlements, fake bg modes, FLEX, secrets, age, old SDK",
       "size": 19539,
       "url": "/fixtures/30-real-binary-signed.ipa"
+    },
+    {
+      "file": "31-hidden-screens-remote-js.ipa",
+      "note": "FAIL screens never opened / opened by name + downloaded JS",
+      "size": 15072,
+      "url": "/fixtures/31-hidden-screens-remote-js.ipa"
     }
   ]
 }

@@ -10,6 +10,9 @@ export type MachOSection = { seg: string; sect: string; addr: number; size: numb
 export type SwiftType = {
   name: string;
   kind: 'class' | 'struct' | 'enum';
+  /** Type context descriptor address and its metadata accessor function (vm addresses). */
+  descriptor?: number;
+  accessor?: number;
   module?: string;
   /** Enclosing types, outermost first (e.g. ["Settings"] for Settings.Remote). */
   parents: string[];
@@ -28,6 +31,8 @@ export type MachOInfo = {
   swiftTypes: SwiftType[];
   /** Entitlements XML signed into the code signature (what the app really claims). */
   entitlementsXml?: string;
+  /** Raw layout for deeper passes (reachability): slice offset, segments, sections. */
+  layout: { base: number; segments: MachOSegment[]; sections: MachOSection[] };
   errors: string[];
 };
 
@@ -92,6 +97,7 @@ export function parseMachO(buf: Buffer): MachOInfo | null {
     objcClasses: [],
     selectors: new Set(),
     swiftTypes: [],
+    layout: { base: 0, segments: [], sections: [] },
     errors: [],
   };
   const ncmds = buf.readUInt32LE(base + 16);
@@ -204,6 +210,7 @@ export function parseMachO(buf: Buffer): MachOInfo | null {
     info.errors.push(`chained fixups: ${(e as Error).message}`);
   }
 
+  info.layout = { base, segments, sections };
   const sect = (seg: string, name: string) => sections.find((s) => s.sect === name && (s.seg === seg || seg === '*'));
   const strings = (s: MachOSection | undefined, cap: number): string[] => {
     if (!s || !s.size) return [];
@@ -370,6 +377,8 @@ function readSwiftTypes(buf: Buffer, base: number, segments: MachOSegment[], sec
     out.push({
       name: d.name,
       kind: KIND[d.kind]!,
+      descriptor: vm,
+      accessor: relTarget(vm + 12) ?? undefined,
       module,
       parents,
       superclass: d.kind === 16 ? superName(relTarget(vm + 20)) : undefined,

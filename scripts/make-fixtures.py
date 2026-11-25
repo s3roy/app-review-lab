@@ -210,6 +210,14 @@ NEW = {
         'Payload/PayKit2.app/Frameworks/ZegoExpressEngine.framework/ZegoExpressEngine': macho_header(),
         'Payload/PayKit2.app/Frameworks/ZegoExpressEngine.framework/Info.plist': plist(kv({'CFBundleShortVersionString': s('3.20.0')})),
     }),
+    '31-hidden-screens-remote-js.ipa': ('FAIL screens never opened / opened by name + downloaded JS', lambda: {
+        'Payload/ReachTest.app/Info.plist': base_info('ReachTest', {
+            'CFBundleIdentifier': s('com.demo.reachtest'),
+            'CFBundleExecutable': s('ReachTest'),
+        }),
+        'Payload/ReachTest.app/PrivacyInfo.xcprivacy': manifest(),
+        'Payload/ReachTest.app/ReachTest': asset('ReachTest-arm64'),
+    }),
 }
 
 def asset(name):

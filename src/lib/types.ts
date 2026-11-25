@@ -200,6 +200,16 @@ export type BinaryFindings = {
     removed: Record<string, string[]>;
     notes: string[];
   };
+  /** Which screens the arm64 code really opens (calls / address loads), storyboard-only, by-name only, or none. */
+  reachability?: {
+    screens: { name: string; kind: string; reach: string; refs: number; byName?: string }[];
+    types: number;
+    unreferencedTypes: number;
+    nsClassFromString: boolean;
+    storyboardById: boolean;
+  };
+  /** Code that downloads / runs code after review (2.5.2). */
+  remoteCode?: { name: string; evidence: string; severity: 'fail' | 'warn' | 'info'; why: string }[];
   /** Decoded Hermes (React Native) bundles. */
   hermes?: { file: string; version: number; strings: number; identifiers: number }[];
   /** UIWebView imported for real (precise), by binary. Empty when parsed and not linked. */
