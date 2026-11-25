@@ -568,6 +568,7 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
         mainMo = mo;
         mainBuf = buf;
         f.remoteCode = detectRemoteCode(f, mo, buf, has, sel);
+        f.webLinkHandoff = detectWebLinkHandoff(mo, sel);
         mainWhere = where;
         f.preciseImports = true;
       }
@@ -1126,6 +1127,20 @@ function noteUrl(f: BinaryFindings, url: string, where: string) {
  * Wax / Lua), JavaScriptCore evaluateScript in the app's own code, OTA bundle updaters (CodePush, Expo Updates),
  * dlopen / NSBundle loading of downloaded frameworks.
  */
+/**
+ * The app's WKWebView navigation delegate passes links it does not load itself (upi://, phonepe://, paytmmp://, tez://)
+ * to iOS with UIApplication.open. A gateway's web checkout then opens UPI / wallet apps even though no payment-app
+ * scheme is written anywhere in the app.
+ */
+function detectWebLinkHandoff(mo: MachOInfo, sel: (x: string) => boolean): BinaryFindings['webLinkHandoff'] {
+  const policy = ['webView:decidePolicyForNavigationAction:decisionHandler:', 'webView:decidePolicyForNavigationAction:preferences:decisionHandler:'].find(sel);
+  const open = ['openURL:options:completionHandler:', 'openURL:'].find(sel);
+  const wk = mo.dylibs.some((d) => /WebKit\.framework/.test(d.path));
+  if (!policy || !open || !wk) return undefined;
+  const bridge = ['userContentController:didReceiveScriptMessage:', 'userContentController:didReceiveScriptMessage:replyHandler:'].find(sel);
+  return { evidence: [policy, open, ...(bridge ? [bridge] : [])] };
+}
+
 function detectRemoteCode(
   f: BinaryFindings,
   mo: MachOInfo,

@@ -42,14 +42,17 @@ export function intelChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResu
     const serverLists = (b.paymentSignals ?? []).filter((x) => x.kind === 'config-key' && /apps?\b|methods?\b|options?\b/i.test(x.value) && x.why.includes('payment app')).map((x) => x.value);
     const uiOptions = (b.paymentSignals ?? []).filter((x) => x.why === 'payment app offered as an option in the UI').map((x) => `${x.value} (${x.files[0] ?? '?'})`);
     const codeIds = [...new Set((b.paymentSignals ?? []).filter((x) => x.why === 'payment app id in the code (UPI / wallet app list)').map((x) => x.value))];
+    // A payment web page inside the app, plus a WebView delegate that hands its non-web links to iOS
+    const payWeb = (b.paymentSignals ?? []).filter((x) => x.strength === 'strong' && (x.kind === 'bridge' || (x.kind === 'screen' && /web/i.test(x.why)) || (x.kind === 'config-key' && /payment page/.test(x.why)))).map((x) => x.value);
+    const handoff = b.webLinkHandoff && payWeb.length ? b.webLinkHandoff : undefined;
     const callback = (b.info?.urlSchemes ?? []).filter((s) => /rzp|razorpay|phonepe|paytm|cashfree|easebuzz|payu|juspay|upi|pay/i.test(s));
-    const any = queried.length + links.length + logos.length + serverLists.length + callback.length + uiOptions.length + codeIds.length;
+    const any = queried.length + links.length + logos.length + serverLists.length + callback.length + uiOptions.length + codeIds.length + (handoff ? 1 : 0);
     out.push({
       id: '3.1.1-payment-apps',
       section: 'business',
       guideline: '3.1.1 In-App Purchase · UPI / wallet apps',
       title: 'No hand-off to UPI / wallet payment apps for digital goods',
-      status: !any ? 'pass' : (queried.length || links.length || callback.length) && digitalGoods ? 'fail' : 'warn',
+      status: !any ? 'pass' : (queried.length || links.length || callback.length || handoff) && digitalGoods ? 'fail' : 'warn',
       detail: any
         ? [
             queried.length ? `Declares it opens: ${queried.map((s) => `${s}://`).join(', ')} (LSApplicationQueriesSchemes).` : '',
@@ -57,6 +60,9 @@ export function intelChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResu
             callback.length ? `Payment callback URL scheme(s): ${callback.join(', ')} (CFBundleURLTypes).` : '',
             logos.length ? `Payment-app logos in the asset catalogue: ${list(logos, 6)}.` : '',
             uiOptions.length ? `Payment apps offered in the app's screens: ${list(uiOptions, 5)}.` : '',
+            handoff
+              ? `The payment web page can open UPI / wallet apps: the app loads a payment page (${list([...new Set(payWeb)], 4)}) and its WebView delegate can pass links it does not load (upi://, phonepe://, paytmmp://, tez://) to iOS (${handoff.evidence.join(', ')}). The payment-app links come from the web page, so none are written in the app.`
+              : '',
             codeIds.length ? `Payment-app ids in the app's code (a "pay with" list): ${list(codeIds, 8)}.` : '',
             serverLists.length ? `Server-sent payment-app lists: ${list(serverLists, 5)}.` : '',
             digitalGoods

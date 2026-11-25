@@ -91,7 +91,10 @@ another part of the build uses it too (legal page, nib, purpose string, bundle i
   public-IP lookups, hard-coded time zones (ignored inside tz databases), Apple's 17.0.0.0/8 range, VPN interface
   checks, jailbreak checks, and app-type fields such as `isReviewer`, `vpnConnected`, `simCountry`, `storefront`.
 - **UPI / wallet payment apps** (3.1.1): LSApplicationQueriesSchemes, `upi://`-style links, payment callback URL
-  schemes, payment-app logos in the asset catalogue, server-sent payment-app lists (`PaymentCheckoutGroup.blockedApps`).
+  schemes, payment-app logos (image file and image-set names in Assets.car), payment-app ids in code
+  (`phonepe`, `tez`, `paytm`, `amazonpay` — two or more), options typed into nibs, server-sent payment-app lists
+  (`PaymentCheckoutGroup.blockedApps`), and the **WebView hand-off**: a payment web page plus a WKWebView delegate
+  (`decidePolicyForNavigationAction`) and `openURL` — the gateway page opens UPI apps, so no scheme is in the app.
 - **Backend endpoint map**: API paths from the app's own code and first-party URLs, SDK paths filtered, tagged
   payment / cash-out / games / calls / auth / config / review.
 - **Asset catalogue**: rendition names read from `Assets.car` (CSI headers) plus bundled Lottie / images — payment-app

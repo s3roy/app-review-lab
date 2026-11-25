@@ -209,6 +209,8 @@ export type BinaryFindings = {
     storyboardById: boolean;
   };
   /** Code that downloads / runs code after review (2.5.2). */
+  /** WKWebView navigation delegate hands non-web links to UIApplication.open (main binary). */
+  webLinkHandoff?: { evidence: string[] };
   remoteCode?: { name: string; evidence: string; severity: 'fail' | 'warn' | 'info'; why: string }[];
   /** Decoded Hermes (React Native) bundles. */
   hermes?: { file: string; version: number; strings: number; identifiers: number }[];
