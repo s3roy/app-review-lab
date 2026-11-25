@@ -1,5 +1,5 @@
 {
-  "count": 29,
+  "count": 30,
   "fixtures": [
     {
       "file": "01-clean-pass.ipa",
@@ -174,6 +174,12 @@
       "note": "FAIL real arm64 imports: UIWebView, camera w/o string, undeclared APIs",
       "size": 13959,
       "url": "/fixtures/29-real-ios-binary.ipa"
+    },
+    {
+      "file": "30-real-binary-signed.ipa",
+      "note": "FAIL signed entitlements, fake bg modes, FLEX, secrets, age, old SDK",
+      "size": 19539,
+      "url": "/fixtures/30-real-binary-signed.ipa"
     }
   ]
 }

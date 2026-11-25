@@ -3,6 +3,7 @@ import { parseIpaBuffer } from '@/lib/parse-ipa';
 import { runChecks } from '@/lib/run-checks';
 import { analyzeStored, storeDirectUpload } from '@/lib/stored-binary';
 import { saveReport } from '@/lib/reports';
+import { enrichBeforeChecks, saveFingerprintFor } from '@/lib/enrich';
 import type { AnalyzeResponse, BinaryFindings, SubmissionMeta } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -32,6 +33,7 @@ export async function POST(req: NextRequest) {
       hasSignInWithApple: bool(form.get('hasSignInWithApple')),
       medicalClaims: bool(form.get('medicalClaims')),
       cryptoFeatures: bool(form.get('cryptoFeatures')),
+      fetchRemoteConfig: bool(form.get('fetchRemoteConfig')),
     };
 
     if (!meta.appName) {
@@ -62,9 +64,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    await enrichBeforeChecks(meta, binary);
     const result: AnalyzeResponse = runChecks(meta, binary);
     result.binaryPath = binaryPath;
     result.reviewId = await saveReport(result);
+    await saveFingerprintFor(meta, binary, result.reviewId, new Date().toISOString());
     return NextResponse.json(result);
   } catch (e) {
     return NextResponse.json(

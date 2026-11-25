@@ -39,6 +39,7 @@ const FLAGS: { name: string; label: string; code: string }[] = [
   { name: 'hasSignInWithApple', label: 'Sign in with Apple', code: '4.8' },
   { name: 'medicalClaims', label: 'Medical claims', code: '1.4' },
   { name: 'cryptoFeatures', label: 'Crypto features', code: '3.1.5' },
+  { name: 'fetchRemoteConfig', label: 'Fetch live Remote Config (own app)', code: 'live' },
 ];
 
 export function ReviewForm({

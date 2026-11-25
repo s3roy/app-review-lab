@@ -344,12 +344,21 @@ export function runChecks(
     section: 'legal',
     guideline: '5.1 / Security',
     title: 'Hardcoded secret heuristics',
-    status: binary?.stringsHits.secretHints.length ? 'fail' : binary ? 'pass' : 'info',
-    detail: binary?.stringsHits.secretHints.length
-      ? `Possible secrets in binary: ${binary.stringsHits.secretHints.join(', ')}`
-      : binary
-        ? 'No common secret prefixes in sampled strings.'
-        : 'Upload IPA to scan.',
+    status: !binary
+      ? 'info'
+      : binary.stringsHits.secretHints.length || (binary.secrets ?? []).some((x) => x.severity === 'strong')
+        ? 'fail'
+        : (binary.secrets ?? []).length
+          ? 'warn'
+          : 'pass',
+    detail: !binary
+      ? 'Upload IPA to scan.'
+      : (binary.secrets ?? []).length || binary.stringsHits.secretHints.length
+        ? [
+            ...(binary.secrets ?? []).slice(0, 8).map((x) => `${x.kind}: ${x.sample} — ${x.why} (in ${x.files.slice(0, 2).join(', ')})`),
+            ...binary.stringsHits.secretHints.filter((h) => !(binary.secrets ?? []).length).map((h) => `prefix "${h}"`),
+          ].join(' · ') + '. Anything shipped in an app can be extracted — keep secrets on your server and issue short-lived tokens (RTC tokens / UserSig must be signed server-side).'
+        : 'No hard-coded credentials found (AWS, Stripe, Razorpay, FCM, Zego / TRTC / Agora / LiveKit secrets, private keys, tokens).',
     automatable: 'full',
   });
 

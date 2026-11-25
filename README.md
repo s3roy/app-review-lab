@@ -57,6 +57,24 @@ decoy builds and privacy policies written for another app.
 - **Hermes** (`src/lib/hermes.ts`): decodes React Native bytecode string tables (validated on hermesc v98 output
   up to 6.5 MB bundles) so literals and identifiers are scanned one by one.
 
+### More checks (`src/lib/extra-checks.ts`, `secrets.ts`, `similarity.ts`, `remote-config.ts`)
+
+- **4.3 look-alike apps** — every upload stores a fingerprint (`fingerprints/<id>.json`: app types, config keys,
+  screens, SDKs, class prefixes, team, icon hash). New uploads are compared on the *count* of shared distinctive
+  names, so a reskin that adds a decoy UI still matches. `POST /api/fingerprints` backfills old reports.
+- **Hard-coded secrets** — AWS, Stripe, Razorpay secret, FCM server key, private keys, service accounts, Supabase
+  service_role, Zego appSign / TRTC SecretKey / Agora certificate / LiveKit secret, Tencent `GenerateTestUserSig`,
+  Slack / GitHub / OpenAI / SendGrid / Mapbox, JWTs. Values are masked in reports.
+- **Signed entitlements** read from the code signature and compared with the provisioning profile
+  (keys not allowed, aps-environment mismatch, get-task-allow).
+- **Background modes vs code** (2.5.4) from imports / selectors — voip without PushKit fails.
+- **Debug tools** (FLEX, Flipper, Reveal, DoKit, Lookin, CocoaDebug, netfox, Pulse…) and app debug switches.
+- **SDK versions** from framework Info.plists; outdated SDKs name the first version with a privacy manifest.
+- **Privacy label** — data types the app must declare, from manifests and known analytics / attribution SDKs.
+- **Age rating vs content** (2.3.6, 13+ / 16+ / 18+ tiers).
+- **Live Firebase Remote Config** (opt-in "Fetch live Remote Config", own apps only; or `POST /api/reports/:id/rescan?remoteConfig=1`)
+  — fetched as a US reviewer and as a user in India; differences and switched-on decoy keys fail.
+
 ### Obfuscation & encryption (`src/lib/obfuscation.ts`)
 
 Reads `cryptid` from the Mach-O (`LC_ENCRYPTION_INFO`) to spot FairPlay-encrypted App Store downloads, and flags
@@ -94,7 +112,7 @@ Rule data lives in `src/lib/apple-rules.ts`; binary checks in `src/lib/binary-ch
 
 ## Fixtures
 
-`python3 scripts/make-fixtures.py` regenerates the 29 sample IPAs (28 = real hermesc bundle, 29 = real Xcode arm64 binary; sources in `scripts/assets/`) in `public/fixtures/`, one per check.
+`python3 scripts/make-fixtures.py` regenerates the 30 sample IPAs (28 = real hermesc bundle, 29 / 30 = real Xcode arm64 binaries, 30 code-signed with entitlements; sources in `scripts/assets/`) in `public/fixtures/`, one per check.
 
 ## Not Apple
 

@@ -1,6 +1,7 @@
 import type { BinaryFindings, CheckResult, SubmissionMeta } from './types';
-import { MIN_IOS_SDK_MAJOR, purposeStringProblem } from './apple-rules';
+import { MIN_IOS_SDK_MAJOR, SDK_MANIFEST_SINCE, purposeStringProblem } from './apple-rules';
 import { ruleChecks } from './rule-checks';
+import { extraChecks } from './extra-checks';
 
 const short = (cat: string) => cat.replace('NSPrivacyAccessedAPICategory', '');
 const list = (xs: string[], n = 6) => xs.slice(0, n).join(', ') + (xs.length > n ? ` +${xs.length - n} more` : '');
@@ -194,7 +195,11 @@ export function binaryChecks(b: BinaryFindings | null, meta?: SubmissionMeta): C
       title: 'Listed SDKs ship manifest + signature',
       status: noManifest.length ? 'fail' : unsigned.length ? 'warn' : 'pass',
       detail: noManifest.length
-        ? `Missing privacy manifest: ${list(noManifest.map((s) => s.name))} — update these SDKs to a version that bundles PrivacyInfo.xcprivacy.`
+        ? `Missing privacy manifest: ${list(noManifest.map((s) => {
+            const since = SDK_MANIFEST_SINCE.find((x) => s.name.startsWith(x.prefix));
+            const outdated = since && s.version && versionLess(s.version, since.version);
+            return `${s.name}${s.version ? ` ${s.version}` : ''}${outdated ? ` (manifest added in ${since!.version})` : ''}`;
+          }))} — update these SDKs to a version that bundles PrivacyInfo.xcprivacy.`
         : unsigned.length
           ? `Unsigned listed SDKs: ${list(unsigned.map((s) => s.name))} (signature required for binary SDKs).`
           : listed.length
@@ -395,7 +400,18 @@ export function binaryChecks(b: BinaryFindings | null, meta?: SubmissionMeta): C
   }
 
   out.push(...ruleChecks(b, meta));
+  out.push(...extraChecks(b, meta));
   return out;
+}
+
+/** "5.8.1" < "5.9.0" */
+function versionLess(a: string, b: string): boolean {
+  const x = a.split(/[.\-]/).map((n) => parseInt(n, 10) || 0);
+  const y = b.split(/[.\-]/).map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  }
+  return false;
 }
 
 function binaryName(path: string): string {

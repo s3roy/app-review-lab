@@ -65,5 +65,6 @@ export const FIXTURES: FixtureMeta[] = [
   { file: '27-fairplay-encrypted.ipa', note: 'App Store download (FairPlay)', expect: 'Fail · encrypted' },
   { file: '28-react-native-hermes.ipa', note: 'React Native Hermes bundle (real hermesc)', expect: 'Fail · 3.1.1 web · config' },
   { file: '29-real-ios-binary.ipa', note: 'Real arm64 binary (Xcode) imports', expect: 'Fail · 90809 · 90683 · 91053' },
+  { file: '30-real-binary-signed.ipa', note: 'Signed real binary: entitlements, bg modes, FLEX, secrets', expect: 'Fail · entitlements · 2.5.4 · secrets · age' },
   { file: '24-everything-risky.ipa', note: 'Talktime/live app: every content rule', expect: 'Fail · many' },
 ];

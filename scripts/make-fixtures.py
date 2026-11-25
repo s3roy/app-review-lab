@@ -190,6 +190,26 @@ NEW = {
         'Payload/PayKit.app/PrivacyInfo.xcprivacy': manifest(['NSPrivacyAccessedAPICategoryUserDefaults']),
         'Payload/PayKit.app/PayKit': asset('PayKit-arm64'),
     }),
+    '30-real-binary-signed.ipa': ('FAIL signed entitlements, fake bg modes, FLEX, secrets, age, old SDK', lambda: {
+        'Payload/PayKit2.app/Info.plist': base_info('PayKit2', {
+            'CFBundleIdentifier': s('com.demo.paykit2'),
+            'CFBundleExecutable': s('PayKit2'),
+            'UIBackgroundModes': f'<array>{s("voip")}{s("audio")}{s("location")}</array>',
+            'NSCameraUsageDescription': s('Take a profile photo and verify your face during video calls.'),
+        }),
+        'Payload/PayKit2.app/PrivacyInfo.xcprivacy': manifest(['NSPrivacyAccessedAPICategoryUserDefaults', 'NSPrivacyAccessedAPICategorySystemBootTime', 'NSPrivacyAccessedAPICategoryDiskSpace']),
+        'Payload/PayKit2.app/PayKit2': asset('PayKit2-arm64-signed'),
+        'Payload/PayKit2.app/embedded.mobileprovision': b'0\x82CMS' + plist(kv({
+            'Name': s('PayKit2 App Store'), 'TeamName': s('Demo Team'),
+            'TeamIdentifier': f'<array>{s("ABCDE12345")}</array>', 'ExpirationDate': '<date>2027-06-01T00:00:00Z</date>',
+            'Entitlements': f'<dict><key>application-identifier</key>{s("ABCDE12345.com.demo.paykit2")}<key>com.apple.developer.team-identifier</key>{s("ABCDE12345")}<key>aps-environment</key>{s("development")}<key>get-task-allow</key><false/></dict>',
+        })).encode() + b'\x00sig',
+        'Payload/PayKit2.app/Frameworks/Alamofire.framework/Alamofire': macho_header(),
+        'Payload/PayKit2.app/Frameworks/Alamofire.framework/Info.plist': plist(kv({'CFBundleShortVersionString': s('5.8.1'), 'CFBundleExecutable': s('Alamofire')})),
+        'Payload/PayKit2.app/Frameworks/Alamofire.framework/_CodeSignature/CodeResources': plist(''),
+        'Payload/PayKit2.app/Frameworks/ZegoExpressEngine.framework/ZegoExpressEngine': macho_header(),
+        'Payload/PayKit2.app/Frameworks/ZegoExpressEngine.framework/Info.plist': plist(kv({'CFBundleShortVersionString': s('3.20.0')})),
+    }),
 }
 
 def asset(name):

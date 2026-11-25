@@ -35,6 +35,10 @@ export function toMarkdown(r: AnalyzeResponse, link?: string): string {
     if (b.webDomains?.length) lines.push(`- Web domains: ${b.webDomains.join(', ')}`);
     if (b.linkedApis?.length) lines.push(`- System capabilities: ${b.linkedApis.map((l) => `${l.framework} (${l.by.join(', ')})`).join('; ')}`);
     if (b.screens?.length) lines.push(`- Screens: ${b.screens.map((sc) => sc.name).join(', ')}`);
+    if (b.similarApps?.length) lines.push(`- Look-alike uploads: ${b.similarApps.map((x) => `${x.appName} ${Math.round(x.score * 100)} %`).join(', ')}`);
+    if (b.secrets?.length) lines.push(`- Credentials (masked): ${b.secrets.map((x) => `${x.kind} ${x.sample}`).join('; ')}`);
+    if (b.signedEntitlements) lines.push(`- Signed entitlements: ${b.signedEntitlements.keys.join(', ')}`);
+    if (b.remoteConfig && !b.remoteConfig.error) lines.push(`- Live Remote Config (${b.remoteConfig.project}): ${Object.keys(b.remoteConfig.in ?? {}).length} keys, differs US vs IN: ${b.remoteConfig.differs.join(', ') || 'none'}`);
     if (b.hermes?.length) lines.push(`- Hermes bundles: ${b.hermes.map((h) => `${h.file} v${h.version}`).join(', ')}`);
     if (b.configFlags?.length) {
       lines.push('', '### Server-controlled switches', '');

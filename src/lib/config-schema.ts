@@ -15,7 +15,8 @@ export type ConfigCategory =
   | 'betting' // bets, game balance, wheels
   | 'random-chat' // random matching / calls
   | 'unlock' // pay-to-unlock chats, pics, messages
-  | 'region'; // country / region / timezone switches
+  | 'region' // country / region / timezone switches
+  | 'debug'; // debug menus, HTTP logging, staging toggles
 
 export type ConfigFlag = { name: string; category: ConfigCategory; strength: 'strong' | 'medium'; files: string[]; owner?: string };
 
@@ -64,9 +65,21 @@ const RULES: { category: ConfigCategory; strength: 'strong' | 'medium'; test: (w
   // Pay-to-unlock
   { category: 'unlock', strength: 'medium', test: (w) => (has(w, 'unlock') || has(w, 'unblock')) && (has(w, 'amount') || has(w, 'charge') || has(w, 'price') || has(w, 'conversion') || has(w, 'cost')) },
 
+  // Debug / staging toggles shipped in release builds
+  { category: 'debug', strength: 'medium', test: (w) => (has(w, 'debug') || has(w, 'dev') || has(w, 'staging') || has(w, 'sandbox') || has(w, 'qa')) && (has(w, 'mode') || has(w, 'menu') || has(w, 'enabled') || has(w, 'allowed') || has(w, 'panel') || has(w, 'tools') || has(w, 'server') || has(w, 'env') || has(w, 'is') || has(w, 'use') || has(w, 'show')) },
+  { category: 'debug', strength: 'medium', test: (w) => (has(w, 'http') || has(w, 'network') || has(w, 'api')) && (has(w, 'logging') || has(w, 'logger') || has(w, 'log')) && (has(w, 'enabled') || has(w, 'enable') || has(w, 'is')) },
+
   // Region switches
   { category: 'region', strength: 'medium', test: (w) => (has(w, 'country') || has(w, 'region') || has(w, 'geo') || has(w, 'timezone')) && (has(w, 'switch') || has(w, 'lock') || has(w, 'block') || has(w, 'allowed') || has(w, 'enabled') || has(w, 'check')) },
 ];
+
+/** Classify one config key / flag name (used for live Remote Config keys). */
+export function classifyConfigName(name: string): { category: ConfigCategory; strength: 'strong' | 'medium' } | null {
+  const words = splitIdentifier(name);
+  if (!words.length || words.length > 8) return null;
+  const rule = RULES.find((r) => r.test(words, name.replace(/^_+/, '').toLowerCase()));
+  return rule ? { category: rule.category, strength: rule.strength } : null;
+}
 
 function has(words: string[], w: string) {
   return words.includes(w);

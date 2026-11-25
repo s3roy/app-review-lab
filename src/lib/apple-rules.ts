@@ -188,3 +188,68 @@ export const NOTABLE_FRAMEWORKS: Record<string, string> = {
   MediaPlayer: 'media library',
   CoreMotion: 'motion',
 };
+
+/** UIBackgroundModes → code that must exist for the mode to be legitimate (2.5.4). Any import / selector counts. */
+export const BACKGROUND_EVIDENCE: Record<string, { label: string; imports: string[]; selectors: string[]; hard?: boolean }> = {
+  audio: { label: 'background audio playback', imports: ['AVAudioSession', 'AVAudioPlayer', 'AVPlayer', 'AVQueuePlayer', 'AVAudioEngine', 'AVAudioRecorder'], selectors: ['setCategory:error:', 'setCategory:mode:options:error:', 'setCategory:withOptions:error:'] },
+  location: { label: 'background location', imports: [], selectors: ['setAllowsBackgroundLocationUpdates:', 'startMonitoringSignificantLocationChanges', 'startMonitoringVisits', 'startMonitoringForRegion:'] },
+  voip: { label: 'VoIP push (PushKit)', imports: ['PKPushRegistry'], selectors: [], hard: true },
+  fetch: { label: 'background fetch', imports: ['BGTaskScheduler', 'BGAppRefreshTaskRequest'], selectors: ['setMinimumBackgroundFetchInterval:', 'application:performFetchWithCompletionHandler:'] },
+  processing: { label: 'background processing', imports: ['BGProcessingTaskRequest', 'BGTaskScheduler'], selectors: [] },
+  'remote-notification': { label: 'silent push', imports: ['UNUserNotificationCenter'], selectors: ['registerForRemoteNotifications', 'application:didReceiveRemoteNotification:fetchCompletionHandler:'] },
+  'bluetooth-central': { label: 'Bluetooth central', imports: ['CBCentralManager'], selectors: [] },
+  'bluetooth-peripheral': { label: 'Bluetooth peripheral', imports: ['CBPeripheralManager'], selectors: [] },
+  'external-accessory': { label: 'external accessory', imports: ['EAAccessoryManager', 'EASession'], selectors: [] },
+};
+
+/** Debug / inspection tools that must not ship to the App Store. */
+export const DEBUG_TOOLS: { name: string; classes: string[]; frameworks: string[] }[] = [
+  { name: 'FLEX', classes: ['FLEXManager', 'FLEXExplorerViewController'], frameworks: ['FLEX'] },
+  { name: 'Flipper', classes: ['FlipperClient', 'FlipperKitLayoutPlugin'], frameworks: ['FlipperKit', 'Flipper'] },
+  { name: 'Reveal', classes: ['RevealServer', 'IBARevealLoader'], frameworks: ['RevealServer'] },
+  { name: 'Hyperion', classes: ['HYPPluginMenu', 'HyperionManager'], frameworks: ['HyperioniOS'] },
+  { name: 'DoraemonKit / DoKit', classes: ['DoraemonManager', 'DoKitManager'], frameworks: ['DoraemonKit', 'DoKit'] },
+  { name: 'Lookin', classes: ['LookinServer', 'LKS_ConnectionManager'], frameworks: ['LookinServer'] },
+  { name: 'CocoaDebug', classes: ['CocoaDebug', '_OCLoggerFormat'], frameworks: ['CocoaDebug'] },
+  { name: 'Wormholy', classes: ['Wormholy'], frameworks: ['Wormholy'] },
+  { name: 'netfox', classes: ['NFX', 'NFXListController'], frameworks: ['netfox'] },
+  { name: 'Atlantis', classes: ['Atlantis'], frameworks: ['Atlantis'] },
+  { name: 'Pulse', classes: ['PulseUI'], frameworks: ['Pulse', 'PulseUI'] },
+  { name: 'MLeaksFinder', classes: ['MLeaksFinder', 'MLeakedObjectProxy'], frameworks: ['MLeaksFinder'] },
+  { name: 'FBRetainCycleDetector', classes: ['FBRetainCycleDetector'], frameworks: ['FBRetainCycleDetector'] },
+  { name: 'DBDebugToolkit', classes: ['DBDebugToolkit'], frameworks: ['DBDebugToolkit'] },
+  { name: 'Bagel', classes: ['Bagel', 'BagelController'], frameworks: ['Bagel'] },
+  { name: 'InAppViewDebugger', classes: ['InAppViewDebugger'], frameworks: ['InAppViewDebugger'] },
+];
+
+/** First SDK versions that ship a privacy manifest (vendor changelogs). Prefix match on framework name. */
+export const SDK_MANIFEST_SINCE: { prefix: string; version: string }[] = [
+  { prefix: 'Alamofire', version: '5.9.0' },
+  { prefix: 'FBSDK', version: '17.0.0' },
+  { prefix: 'FBAEMKit', version: '17.0.0' },
+  { prefix: 'Firebase', version: '10.22.0' },
+  { prefix: 'GoogleSignIn', version: '7.1.0' },
+  { prefix: 'Lottie', version: '4.4.0' },
+];
+
+/** What common analytics / attribution SDKs collect — must appear in the App Store privacy label. */
+export const SDK_COLLECTS: { match: RegExp; sdk: string; types: string[] }[] = [
+  { match: /^(FirebaseAnalytics|GoogleAppMeasurement)/, sdk: 'Firebase Analytics', types: ['Device ID', 'Product Interaction', 'Other Usage Data'] },
+  { match: /^FirebaseCrashlytics/, sdk: 'Crashlytics', types: ['Crash Data', 'Device ID'] },
+  { match: /^FBSDKCoreKit$|^FBAEMKit/, sdk: 'Facebook SDK', types: ['Device ID', 'Product Interaction', 'Advertising Data'] },
+  { match: /^Adjust/, sdk: 'Adjust', types: ['Device ID', 'Advertising Data', 'Product Interaction'] },
+  { match: /^AppsFlyer/, sdk: 'AppsFlyer', types: ['Device ID', 'Advertising Data', 'Product Interaction'] },
+  { match: /^Branch/, sdk: 'Branch', types: ['Device ID', 'Product Interaction'] },
+  { match: /^OneSignal/, sdk: 'OneSignal', types: ['Device ID', 'Product Interaction'] },
+  { match: /^Mixpanel|^Amplitude|^Segment/, sdk: 'Product analytics', types: ['Product Interaction', 'Device ID'] },
+  { match: /^Sentry/, sdk: 'Sentry', types: ['Crash Data', 'Performance Data'] },
+];
+
+/** "NSPrivacyCollectedDataTypeDeviceID" → "Device ID" */
+export function dataTypeLabel(t: string): string {
+  return t
+    .replace(/^NSPrivacyCollectedDataType/, '')
+    .replace(/ID$/, ' ID')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .trim();
+}

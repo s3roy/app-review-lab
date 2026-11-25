@@ -3,6 +3,7 @@ import { isAdmin } from '@/lib/admin';
 import { loadReport, saveReport } from '@/lib/reports';
 import { runChecks } from '@/lib/run-checks';
 import { analyzeStored } from '@/lib/stored-binary';
+import { enrichBeforeChecks, saveFingerprintFor } from '@/lib/enrich';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -15,7 +16,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!old) return NextResponse.json({ ok: false, error: 'Report not found' }, { status: 404 });
   if (!old.binaryPath) return NextResponse.json({ ok: false, error: 'This report has no stored IPA (uploaded before storage was enabled)' }, { status: 409 });
   try {
-    const result = runChecks(old.meta, await analyzeStored(old.binaryPath));
+    // ?remoteConfig=1 opts this report in to the live Firebase Remote Config fetch (own apps only)
+    if (new URL(req.url).searchParams.get('remoteConfig') === '1') old.meta.fetchRemoteConfig = true;
+    const binary = await analyzeStored(old.binaryPath);
+    await enrichBeforeChecks(old.meta, binary, id);
+    const result = runChecks(old.meta, binary);
+    await saveFingerprintFor(old.meta, binary, id, old.createdAt);
     result.binaryPath = old.binaryPath;
     result.reviewId = await saveReport(result, { id, createdAt: old.createdAt });
     if (!result.reviewId) throw new Error('Could not save re-scanned report');

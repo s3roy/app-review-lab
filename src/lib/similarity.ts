@@ -1,0 +1,162 @@
+import { get, list, put } from '@vercel/blob';
+import type { AnalyzeResponse, BinaryFindings, SubmissionMeta } from './types';
+
+/** Small per-upload fingerprint stored at fingerprints/<report id>.json for cross-upload comparison. */
+export type Fingerprint = {
+  id: string;
+  createdAt: string;
+  appName: string;
+  bundleId?: string;
+  teamId?: string;
+  teamName?: string;
+  iconHash?: string;
+  types: string[];
+  config: string[];
+  screens: string[];
+  sdks: string[];
+  prefixes: string[];
+};
+
+const PREFIX = 'fingerprints/';
+
+export function fingerprintOf(meta: SubmissionMeta, b: BinaryFindings, id: string, createdAt: string): Fingerprint {
+  return {
+    id,
+    createdAt,
+    appName: meta.appName || b.info?.displayName || '?',
+    bundleId: b.info?.bundleId ?? b.archiveInfo?.bundleId ?? meta.bundleId,
+    teamId: b.provisioning?.teamId,
+    teamName: b.provisioning?.teamName,
+    iconHash: b.iconHash,
+    types: b.appTypeNames ?? [],
+    config: [...new Set((b.configFlags ?? []).map((x) => x.name.toLowerCase()))],
+    screens: [...new Set((b.screens ?? []).map((x) => x.name))],
+    sdks: [...new Set(b.sdks.map((x) => x.name))],
+    prefixes: [...new Set((b.identityNames ?? []).filter((n) => /app classes named/.test(n.source)).map((n) => n.name))],
+  };
+}
+
+export function fingerprintFromReport(r: AnalyzeResponse & { reviewId?: string; createdAt?: string }): Fingerprint | null {
+  if (!r.binary || !r.reviewId) return null;
+  return fingerprintOf(r.meta, r.binary, r.reviewId, r.createdAt ?? new Date().toISOString());
+}
+
+/** Names every app has — sharing them says nothing. */
+const GENERIC = /^(AppDelegate|SceneDelegate|ContentView|RootView|MainView|HomeView|LoginView|SignUpView|SignupView|ProfileView|SettingsView|SearchView|MainTabView|TabBarView|TabView|SplashView|OnboardingView|EmptyStateView|LoadingView|ErrorView|WebView|ImagePicker|CameraView|MapView|Constants|Utils|Utilities|Helpers?|Extensions?|NetworkManager|APIManager|APIClient|ApiClient|User|UserModel|Theme|Colors|Fonts|Strings|Keys|Config|AppConfig|Router|Coordinator|ViewModel|BaseViewController|BaseView)$/;
+
+function distinctiveTypes(xs: string[]): string[] {
+  return [...new Set(xs.filter((x) => !x.endsWith('.CodingKeys') && !GENERIC.test(x.split('.').pop()!)))];
+}
+/** Config keys of one or two short words ("appurl", "banned") are common; longer ones identify a codebase. */
+function distinctiveKeys(xs: string[]): string[] {
+  return [...new Set(xs.filter((x) => x.length >= 9))];
+}
+
+/** Shared names needed for full similarity: `cap` for big apps, ~half the smaller app for small ones (at least `floor`). */
+function saturation(a: string[], b: string[], cap: number, floor = 5): number {
+  return Math.min(cap, Math.max(floor, Math.ceil(Math.min(a.length, b.length) * 0.5)));
+}
+
+function shared(a: string[], b: string[]): number {
+  const B = new Set(b);
+  return a.filter((x) => B.has(x)).length;
+}
+
+/** |A ∩ B| / min(|A|, |B|) — "one is built from the other" even when sizes differ. */
+function overlap(a: string[], b: string[]): number {
+  if (!a.length || !b.length) return -1;
+  return shared([...new Set(a)], [...new Set(b)]) / Math.min(new Set(a).size, new Set(b).size);
+}
+
+/**
+ * Independent apps almost never share a dozen distinctive type names or config keys, so those dimensions
+ * are scored by the COUNT of shared distinctive names (saturating), not by set ratios — a reskin that adds
+ * a decoy UI keeps the shared core while doubling its size.
+ */
+export function compare(a: Fingerprint, b: Fingerprint): { score: number; reasons: string[] } {
+  const reasons: string[] = [];
+  const dims: { weight: number; value: number }[] = [];
+
+  const ta = distinctiveTypes(a.types);
+  const tb = distinctiveTypes(b.types);
+  if (ta.length && tb.length) {
+    const n = shared(ta, tb);
+    dims.push({ weight: 0.35, value: Math.min(1, n / saturation(ta, tb, 15)) });
+    if (n >= 5) reasons.push(`${n} app types in common (${ta.filter((x) => tb.includes(x)).slice(0, 4).join(', ')}…)`);
+  }
+  const ca = distinctiveKeys(a.config);
+  const cb = distinctiveKeys(b.config);
+  if (ca.length && cb.length) {
+    const n = shared(ca, cb);
+    dims.push({ weight: 0.3, value: Math.min(1, n / saturation(ca, cb, 12)) });
+    if (n >= 4) reasons.push(`${n} config keys in common (${ca.filter((x) => cb.includes(x)).slice(0, 4).join(', ')}…)`);
+  }
+  const sa = distinctiveTypes(a.screens);
+  const sb = distinctiveTypes(b.screens);
+  if (sa.length && sb.length) {
+    const n = shared(sa, sb);
+    dims.push({ weight: 0.1, value: Math.min(1, n / saturation(sa, sb, 8, 3)) });
+    if (n >= 3) reasons.push(`${n} screens in common`);
+  }
+  const k = overlap(a.sdks, b.sdks);
+  if (k >= 0) {
+    dims.push({ weight: 0.1, value: k });
+    if (k >= 0.8 && Math.min(a.sdks.length, b.sdks.length) >= 5) reasons.push(`SDK set ${Math.round(k * 100)} % the same`);
+  }
+  if (a.prefixes.length && b.prefixes.length) {
+    const n = shared(a.prefixes, b.prefixes);
+    dims.push({ weight: 0.15, value: n ? 1 : 0 });
+    if (n) reasons.push(`same class prefix (${a.prefixes.filter((x) => b.prefixes.includes(x)).join(', ')})`);
+  }
+
+  const weight = dims.reduce((x, d) => x + d.weight, 0);
+  let score = weight ? dims.reduce((x, d) => x + d.weight * d.value, 0) / weight : 0;
+  // A shared SDK stack alone is common between unrelated apps — never more than a warning.
+  if (dims.length === 1 && k >= 0) score *= 0.6;
+  if (a.iconHash && a.iconHash === b.iconHash) {
+    score += 0.2;
+    reasons.push('identical app icon');
+  }
+  if (a.teamId && a.teamId === b.teamId) {
+    score += 0.05;
+    reasons.push(`same signing team${a.teamName ? ` (${a.teamName})` : ''}`);
+  }
+  return { score: Math.min(1, score), reasons };
+}
+
+export async function saveFingerprint(fp: Fingerprint): Promise<void> {
+  await put(`${PREFIX}${fp.id}.json`, JSON.stringify(fp), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true });
+}
+
+export async function loadFingerprints(limit = 300): Promise<Fingerprint[]> {
+  const { blobs } = await list({ prefix: PREFIX, limit: 1000 });
+  const recent = blobs.sort((x, y) => +new Date(y.uploadedAt) - +new Date(x.uploadedAt)).slice(0, limit);
+  const out = await Promise.all(
+    recent.map(async (bl) => {
+      try {
+        const r = await get(bl.pathname, { access: 'private', useCache: false });
+        return r && r.statusCode === 200 ? ((await new Response(r.stream).json()) as Fingerprint) : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return out.filter((x): x is Fingerprint => x !== null);
+}
+
+/** Other apps (different bundle id) whose code overlaps with `fp`, best first. */
+export async function findSimilar(fp: Fingerprint, excludeId?: string): Promise<NonNullable<BinaryFindings['similarApps']>> {
+  const all = await loadFingerprints();
+  const best = new Map<string, { id: string; appName: string; bundleId?: string; createdAt: string; score: number; reasons: string[] }>();
+  for (const other of all) {
+    if (other.id === excludeId || other.id === fp.id) continue;
+    // Same bundle id AND same name = an earlier version of this app. Same id under another name is a reskin.
+    if (fp.bundleId && other.bundleId === fp.bundleId && other.appName.toLowerCase() === fp.appName.toLowerCase()) continue;
+    const { score, reasons } = compare(fp, other);
+    if (score < 0.5) continue;
+    const key = other.bundleId ?? other.appName;
+    const prev = best.get(key);
+    if (!prev || prev.score < score) best.set(key, { id: other.id, appName: other.appName, bundleId: other.bundleId, createdAt: other.createdAt, score, reasons });
+  }
+  return [...best.values()].sort((x, y) => y.score - x.score).slice(0, 10);
+}

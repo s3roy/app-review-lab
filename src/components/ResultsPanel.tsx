@@ -332,6 +332,98 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
               </VStack>
             </Box>
           )}
+          {(binary.similarApps?.length ?? 0) > 0 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1} color="#B91C1C">
+                Look-alike apps you uploaded ({binary.similarApps!.length})
+              </Text>
+              <VStack align="stretch" spacing={0.5}>
+                {binary.similarApps!.map((x) => (
+                  <Text key={x.id} fontSize="11px" color="#374151">
+                    <Text as="a" href={`/?r=${x.id}`} fontWeight="600" textDecoration="underline">
+                      {x.appName}
+                    </Text>
+                    {x.bundleId ? ` (${x.bundleId})` : ''} — {Math.round(x.score * 100)} % · {x.reasons.join(', ')}
+                  </Text>
+                ))}
+              </VStack>
+            </Box>
+          )}
+          {binary.remoteConfig && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1}>
+                Live Remote Config · {binary.remoteConfig.project}
+              </Text>
+              {binary.remoteConfig.error ? (
+                <Text fontSize="11px" color="#B45309">{binary.remoteConfig.error}</Text>
+              ) : (
+                <Box overflowX="auto" maxH="320px" overflowY="auto">
+                  <Table size="sm" variant="simple">
+                    <Thead>
+                      <Tr>
+                        <Th fontSize="10px" px={2}>Key</Th>
+                        <Th fontSize="10px" px={2}>US reviewer</Th>
+                        <Th fontSize="10px" px={2}>India user</Th>
+                      </Tr>
+                    </Thead>
+                    <Tbody>
+                      {[...new Set([...Object.keys(binary.remoteConfig.us ?? {}), ...Object.keys(binary.remoteConfig.in ?? {})])].sort().map((k) => {
+                        const diff = binary.remoteConfig!.differs.includes(k);
+                        return (
+                          <Tr key={k} bg={diff ? '#FEF2F2' : undefined}>
+                            <Td fontSize="11px" fontFamily="mono" px={2}>{k}</Td>
+                            <Td fontSize="11px" fontFamily="mono" px={2} maxW="220px" whiteSpace="normal" wordBreak="break-all">{(binary.remoteConfig!.us ?? {})[k] ?? '—'}</Td>
+                            <Td fontSize="11px" fontFamily="mono" px={2} maxW="220px" whiteSpace="normal" wordBreak="break-all" color={diff ? '#B91C1C' : undefined}>{(binary.remoteConfig!.in ?? {})[k] ?? '—'}</Td>
+                          </Tr>
+                        );
+                      })}
+                    </Tbody>
+                  </Table>
+                </Box>
+              )}
+            </Box>
+          )}
+          {(binary.secrets?.length ?? 0) > 0 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1} color="#B91C1C">
+                Hard-coded credentials (masked)
+              </Text>
+              <VStack align="stretch" spacing={0.5}>
+                {binary.secrets!.map((x) => (
+                  <Text key={`${x.kind}${x.sample}`} fontSize="11px" color="#374151">
+                    <Text as="span" fontWeight="600">{x.kind}</Text> <Text as="span" fontFamily="mono">{x.sample}</Text>
+                    <Text as="span" color="#9CA3AF"> · {x.why} · {x.files.join(', ')}</Text>
+                  </Text>
+                ))}
+              </VStack>
+            </Box>
+          )}
+          {(binary.signedEntitlements || (binary.debugTools?.length ?? 0) > 0 || binary.sdks.some((s) => s.version)) && (
+            <Box as="details" px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text as="summary" fontSize="12px" fontWeight="600" cursor="pointer">
+                Signing, SDK versions &amp; debug tools
+              </Text>
+              <VStack align="stretch" spacing={1} mt={2}>
+                {binary.signedEntitlements && (
+                  <Text fontSize="11px" color="#374151" wordBreak="break-all">
+                    <Text as="span" fontWeight="600">Signed entitlements:</Text> {binary.signedEntitlements.keys.join(', ')}
+                    {binary.signedEntitlements.notInProfile.length ? <Text as="span" color="#B91C1C"> · not in profile: {binary.signedEntitlements.notInProfile.join(', ')}</Text> : null}
+                  </Text>
+                )}
+                {binary.sdks.some((s) => s.version) && (
+                  <Text fontSize="11px" color="#374151" wordBreak="break-all">
+                    <Text as="span" fontWeight="600">SDK versions:</Text>{' '}
+                    {binary.sdks.filter((s) => s.version).map((s) => `${s.name} ${s.version}`).join(', ')}
+                  </Text>
+                )}
+                {(binary.debugTools?.length ?? 0) > 0 && (
+                  <Text fontSize="11px" color="#B91C1C">
+                    <Text as="span" fontWeight="600">Debug tools:</Text> {binary.debugTools!.map((t) => `${t.name} (${t.evidence})`).join(', ')}
+                  </Text>
+                )}
+              </VStack>
+            </Box>
+          )}
           {(binary.screens?.length ?? 0) > 0 && (
             <Box as="details" px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
               <Text as="summary" fontSize="12px" fontWeight="600" cursor="pointer">

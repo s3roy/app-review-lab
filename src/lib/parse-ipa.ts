@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import AdmZip, { type IZipEntry } from 'adm-zip';
 import type { BinaryFindings, BundleInfo, PrivacyManifest, Provisioning, SdkFinding } from './types';
 import {
@@ -16,6 +17,8 @@ import {
   WEBVIEW_HINTS,
   REQUIRED_REASON_PRECISE,
   NOTABLE_FRAMEWORKS,
+  BACKGROUND_EVIDENCE,
+  DEBUG_TOOLS,
 } from './apple-rules';
 import { PaymentDetector, classifyUrl } from './payment-detect';
 import { RuleScanner } from './content-rules';
@@ -23,6 +26,7 @@ import { analyzeObfuscation } from './obfuscation';
 import { demangleObjCSwiftName, importBaseName, libShortName, parseMachO, viewControllers, type MachOInfo } from './macho';
 import { parseNib } from './nib';
 import { isHermes, parseHermes } from './hermes';
+import { SecretScanner, mask } from './secrets';
 import { ConfigScanner, namesFromLegalPage, namesFromPurposeStrings, type IdentityName } from './config-schema';
 import { isDict, parseMobileProvision, parsePlist, str, strArr, type PlistDict } from './plist';
 
@@ -176,6 +180,19 @@ const rules = (f: BinaryFindings) => {
   if (!r) RULES.set(f, (r = new RuleScanner()));
   return r;
 };
+const SECRETS = new WeakMap<BinaryFindings, SecretScanner>();
+const sec = (f: BinaryFindings) => {
+  let x = SECRETS.get(f);
+  if (!x) SECRETS.set(f, (x = new SecretScanner()));
+  return x;
+};
+/** Full Firebase client config (API key unmasked) — kept off the report, used only for the opt-in live fetch. */
+const FIREBASE = new WeakMap<BinaryFindings, { apiKey: string; appId: string; projectId: string; senderId: string; bundleId: string }>();
+export function firebaseConfigOf(f: BinaryFindings) {
+  return FIREBASE.get(f) ?? null;
+}
+const rtcPresent = (f: BinaryFindings) => f.sdks.some((x) => /Zego|TXLiteAV|TRTC|Agora|LiveKit/i.test(x.name));
+
 const CONFIGS = new WeakMap<BinaryFindings, ConfigScanner>();
 const cfg = (f: BinaryFindings) => {
   let c = CONFIGS.get(f);
@@ -213,6 +230,7 @@ function finishPayment(f: BinaryFindings) {
   }
   f.paymentSignals = capPerKind(d.result(), 30);
   f.ruleHits = rules(f).result();
+  f.secrets = sec(f).result();
   const fromEntitlements = (f.associatedDomains ?? []).map((x) => x.replace(/^(applinks|webcredentials|activitycontinuation|appclips):/, '').replace(/^\*\./, '').split('?')[0]!);
   f.webDomains = [...new Set([...fromEntitlements, ...(f.info?.atsExceptionDomains ?? []).map((h) => h.replace(/^\./, '')), ...d.hosts()])]
     .filter((h) => !BENIGN_URL_HOSTS.test(h) && !CERT_HOST.test(h) && !/^example\.|\.example$/.test(h))
@@ -368,9 +386,32 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
       listed: LISTED_SDKS.some((l) => l.toLowerCase() === sdk.toLowerCase()),
       hasManifest: f.privacyManifests.some((p) => p.bundle === root),
       signed: kind === 'dylib' || entries.some(({ name }) => name.startsWith(`${root}/_CodeSignature/`)),
+      version: (() => {
+        const d = parsePlist(read(`${root}/Info.plist`) ?? Buffer.alloc(0));
+        return d ? str(d.CFBundleShortVersionString) : undefined;
+      })(),
     });
   }
   f.sdks = sdks.sort((a, b) => Number(b.listed) - Number(a.listed) || a.name.localeCompare(b.name));
+
+  // App icon fingerprint (largest AppIcon*.png in the bundle root)
+  {
+    const icons = entries.filter(({ name }) => name.startsWith(`${app}/`) && /^AppIcon[^/]*\.png$/i.test(name.slice(app.length + 1)));
+    const big = icons.sort((a, b) => b.e.header.size - a.e.header.size)[0];
+    const bytes = big ? read(big.name) : null;
+    if (bytes) f.iconHash = createHash('sha1').update(bytes).digest('hex');
+  }
+
+  // Firebase client config
+  {
+    const d = parsePlist(read(`${app}/GoogleService-Info.plist`) ?? Buffer.alloc(0));
+    if (d) {
+      const apiKey = str(d.API_KEY) ?? '';
+      const cfgFull = { apiKey, appId: str(d.GOOGLE_APP_ID) ?? '', projectId: str(d.PROJECT_ID) ?? '', senderId: str(d.GCM_SENDER_ID) ?? '', bundleId: str(d.BUNDLE_ID) ?? f.info?.bundleId ?? '' };
+      FIREBASE.set(f, cfgFull);
+      f.firebase = { projectId: cfgFull.projectId, appId: cfgFull.appId, senderId: cfgFull.senderId, bundleId: cfgFull.bundleId, apiKey: apiKey ? mask(apiKey) : undefined };
+    }
+  }
 
   // String / symbol scan across Mach-O binaries and text resources.
   // Mach-Os that parse give exact evidence (import table, selectors, Swift metadata); strings are the fallback.
@@ -379,6 +420,10 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
   const usage = new Map<string, { symbol: string; by: Set<string> }>();
   const linked = new Map<string, Set<string>>();
   const uiWebView = new Set<string>();
+  const evidence = new Set<string>();
+  const debugFound = new Map<string, { evidence: string; files: Set<string> }>();
+  const evImports = [...new Set(Object.values(BACKGROUND_EVIDENCE).flatMap((x) => x.imports))];
+  const evSelectors = [...new Set(Object.values(BACKGROUND_EVIDENCE).flatMap((x) => x.selectors))];
   let mainMo: MachOInfo | null = null;
   let mainWhere = '';
   f.binaries = [];
@@ -454,6 +499,16 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
         usage.set(pu.key, u);
       }
       if (has('UIWebView')) uiWebView.add(who);
+      for (const x of evImports) if (has(x)) evidence.add(x);
+      for (const x of evSelectors) if (mo.selectors.has(x)) evidence.add(x);
+      const classes = mo.objcClasses.map((c) => demangleObjCSwiftName(c).name);
+      for (const tool of DEBUG_TOOLS) {
+        const hit = classes.find((c) => tool.classes.some((k) => c === k || c.startsWith(k)));
+        if (!hit) continue;
+        const d = debugFound.get(tool.name) ?? { evidence: `class ${hit}`, files: new Set<string>() };
+        d.files.add(who);
+        debugFound.set(tool.name, d);
+      }
       for (const pf of privateFw) {
         const h = `PrivateFrameworks/${pf}`;
         if (!f.stringsHits.privateApiHints.includes(h)) f.stringsHits.privateApiHints.push(h);
@@ -493,7 +548,33 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
   }));
   f.missingUsageHints = f.apiUsage.filter((u) => !u.present).map((u) => u.key);
   f.linkedApis = [...linked].map(([fw, by]) => ({ api: NOTABLE_FRAMEWORKS[fw]!, framework: fw, by: [...by].slice(0, 8) }));
-  if (f.preciseImports) f.uiWebViewLinkedBy = [...uiWebView];
+  if (f.preciseImports) {
+    f.uiWebViewLinkedBy = [...uiWebView];
+    f.codeEvidence = [...evidence];
+  }
+  for (const tool of DEBUG_TOOLS) {
+    const fw = f.sdks.find((x) => tool.frameworks.some((n) => n.toLowerCase() === x.name.toLowerCase()));
+    if (fw && !debugFound.has(tool.name)) debugFound.set(tool.name, { evidence: `${fw.name}.framework embedded`, files: new Set([`${fw.name}.framework`]) });
+  }
+  f.debugTools = [...debugFound].map(([name, d]) => ({ name, evidence: d.evidence, files: [...d.files].slice(0, 4) }));
+
+  // Entitlements signed into the main binary vs the provisioning profile
+  if (mainMo?.entitlementsXml) {
+    const d = parsePlist(Buffer.from(mainMo.entitlementsXml, 'utf8'));
+    if (d) {
+      const keys = Object.keys(d);
+      const profileKeys = new Set(f.provisioning?.entitlements ?? []);
+      const domains = strArr(d['com.apple.developer.associated-domains']);
+      f.signedEntitlements = {
+        keys,
+        apsEnvironment: str(d['aps-environment']),
+        associatedDomains: domains,
+        getTaskAllow: d['get-task-allow'] === true,
+        notInProfile: f.provisioning ? keys.filter((k) => !profileKeys.has(k)) : [],
+      };
+      if (domains.length) f.associatedDomains = domains;
+    }
+  }
 
   analyzeAppCode(f, app, entries, read, mainMo, mainWhere);
   return f;
@@ -531,6 +612,8 @@ function analyzeAppCode(
   const appTypes = mo && appModule ? mo.swiftTypes.filter((t) => t.module === appModule) : [];
   const mainBin = f.binaries?.find((x) => x.kind === 'main');
   if (mainBin && appModule) mainBin.module = appModule;
+
+  f.appTypeNames = [...new Set(appTypes.map((t) => [...t.parents, t.name].join('.')))].sort().slice(0, 400);
 
   // Config models: every stored property of the app's own types goes through the config classifier
   const c = cfg(f);
@@ -628,7 +711,9 @@ function scanDecodedText(f: BinaryFindings, text: string, where: string) {
   const d = det(f);
   d.scanBytes(b, where);
   d.scanText(text, where);
-  rules(f).scan(text, text.toLowerCase(), where);
+  const lower = text.toLowerCase();
+  rules(f).scan(text, lower, where);
+  sec(f).scan(text, lower, where, rtcPresent(f));
   if (!/\.(framework|appex|bundle)\//i.test(where)) cfg(f).scan(text, where);
 }
 
@@ -683,9 +768,12 @@ function scanInto(f: BinaryFindings, buf: Buffer, code: boolean, text = !code, w
   const rs = rules(f);
   const appLevel = !/\.(framework|appex|bundle)\//i.test(where);
   const plainJs = /\.(js|jsbundle)$/i.test(where);
+  const rtc = rtcPresent(f);
   const scanChunk = (text: string) => {
+    const lower = text.toLowerCase();
     d.scanText(text, where);
-    rs.scan(text, text.toLowerCase(), where);
+    rs.scan(text, lower, where);
+    sec(f).scan(text, lower, where, rtc);
     if (appLevel) cfg(f).scan(plainJs ? text.replace(/[^A-Za-z0-9_$]+/g, '\n') : text, where);
   };
   const decoded = decodeTextResource(buf, where);

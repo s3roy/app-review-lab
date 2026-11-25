@@ -26,6 +26,8 @@ export type MachOInfo = {
   objcClasses: string[];
   selectors: Set<string>;
   swiftTypes: SwiftType[];
+  /** Entitlements XML signed into the code signature (what the app really claims). */
+  entitlementsXml?: string;
   errors: string[];
 };
 
@@ -42,6 +44,7 @@ const LC_LOAD_WEAK_DYLIB = 0x80000018;
 const LC_REEXPORT_DYLIB = 0x8000001f;
 const LC_LOAD_UPWARD_DYLIB = 0x80000023;
 const LC_DYLD_CHAINED_FIXUPS = 0x80000034;
+const LC_CODE_SIGNATURE = 0x1d;
 
 /** Pick the arm64 slice of a fat binary (else the first). Returns the slice offset. */
 function sliceBase(buf: Buffer): number | null {
@@ -96,6 +99,7 @@ export function parseMachO(buf: Buffer): MachOInfo | null {
   const sections: MachOSection[] = [];
   let symtab: { symoff: number; nsyms: number; stroff: number; strsize: number } | null = null;
   let chained: { off: number; size: number } | null = null;
+  let codeSig: { off: number; size: number } | null = null;
 
   let p = base + (is64 ? 32 : 28);
   for (let i = 0; i < ncmds && i < 4096; i++) {
@@ -128,6 +132,8 @@ export function parseMachO(buf: Buffer): MachOInfo | null {
       symtab = { symoff: buf.readUInt32LE(p + 8), nsyms: buf.readUInt32LE(p + 12), stroff: buf.readUInt32LE(p + 16), strsize: buf.readUInt32LE(p + 20) };
     } else if (cmd === LC_DYLD_CHAINED_FIXUPS) {
       chained = { off: buf.readUInt32LE(p + 8), size: buf.readUInt32LE(p + 12) };
+    } else if (cmd === LC_CODE_SIGNATURE) {
+      codeSig = { off: buf.readUInt32LE(p + 8), size: buf.readUInt32LE(p + 12) };
     } else if (cmd === LC_ENCRYPTION_INFO || cmd === LC_ENCRYPTION_INFO_64) {
       if (buf.readUInt32LE(p + 16) !== 0) info.encrypted = true;
     }
@@ -213,6 +219,27 @@ export function parseMachO(buf: Buffer): MachOInfo | null {
     }
     return out;
   };
+
+  // Code signature SuperBlob (big-endian): find the entitlements blob (type 5, magic 0xfade7171, XML plist)
+  try {
+    if (codeSig) {
+      const sb = base + codeSig.off;
+      if (sb + 12 <= buf.length && buf.readUInt32BE(sb) === 0xfade0cc0) {
+        const count = buf.readUInt32BE(sb + 8);
+        for (let i = 0; i < count && i < 64; i++) {
+          const type = buf.readUInt32BE(sb + 12 + i * 8);
+          const off = buf.readUInt32BE(sb + 16 + i * 8);
+          const blob = sb + off;
+          if (type === 5 && blob + 8 <= buf.length && buf.readUInt32BE(blob) === 0xfade7171) {
+            const len = buf.readUInt32BE(blob + 4);
+            if (len > 8 && blob + len <= buf.length) info.entitlementsXml = buf.toString('utf8', blob + 8, blob + len);
+          }
+        }
+      }
+    }
+  } catch (e) {
+    info.errors.push(`code signature: ${(e as Error).message}`);
+  }
 
   if (!info.encrypted) {
     info.objcClasses = strings(sect('*', '__objc_classname'), 50000);

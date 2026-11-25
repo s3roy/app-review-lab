@@ -34,6 +34,8 @@ export type SubmissionMeta = {
   hasSignInWithApple: boolean;
   medicalClaims: boolean;
   cryptoFeatures: boolean;
+  /** Opt-in: fetch the app's live Firebase Remote Config (own apps only). */
+  fetchRemoteConfig?: boolean;
 };
 
 export type BundleInfo = {
@@ -78,7 +80,7 @@ export type Provisioning = {
   entitlements: string[];
 };
 
-export type SdkFinding = { name: string; listed: boolean; hasManifest: boolean; signed: boolean };
+export type SdkFinding = { name: string; listed: boolean; hasManifest: boolean; signed: boolean; version?: string };
 
 export type BinaryFindings = {
   fileName: string;
@@ -165,6 +167,24 @@ export type BinaryFindings = {
   hermes?: { file: string; version: number; strings: number; identifiers: number }[];
   /** UIWebView imported for real (precise), by binary. Empty when parsed and not linked. */
   uiWebViewLinkedBy?: string[];
+  /** Hard-coded credentials (values masked). */
+  secrets?: { kind: string; sample: string; severity: 'strong' | 'medium'; why: string; files: string[] }[];
+  /** Entitlements signed into the main binary's code signature, compared with the provisioning profile. */
+  signedEntitlements?: { keys: string[]; apsEnvironment?: string; associatedDomains: string[]; getTaskAllow: boolean; notInProfile: string[] };
+  /** Imports / selectors proving background modes are used (see BACKGROUND_EVIDENCE). */
+  codeEvidence?: string[];
+  /** Debug / inspection tools embedded in the build. */
+  debugTools?: { name: string; evidence: string; files: string[] }[];
+  /** SHA-1 of the largest app icon PNG (cross-upload similarity). */
+  iconHash?: string;
+  /** App-module Swift type names (cross-upload similarity). */
+  appTypeNames?: string[];
+  /** GoogleService-Info.plist (API key masked). */
+  firebase?: { projectId?: string; appId?: string; senderId?: string; bundleId?: string; apiKey?: string };
+  /** Other uploaded apps that share this build's code (4.3 spam). */
+  similarApps?: { id: string; appName: string; bundleId?: string; createdAt: string; score: number; reasons: string[] }[];
+  /** Live Firebase Remote Config, fetched as a US reviewer and as an Indian user (opt-in). */
+  remoteConfig?: { project: string; fetchedAt: string; state?: string; error?: string; us?: Record<string, string>; in?: Record<string, string>; differs: string[] };
   /** True when at least the main binary's import table was read. */
   preciseImports?: boolean;
   /** Main-binary obfuscation / FairPlay-encryption analysis — when set to likely/encrypted, string checks are blind. */
