@@ -79,9 +79,7 @@ export function intelChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResu
         guideline: '2.3.1 / 3.1.1 Backend features',
         title: 'Backend endpoints match the reviewed app',
         status: risky.length || (byTag.has('payment') && digitalGoods && !meta?.hasIap) ? 'warn' : 'info',
-        detail: `${eps.length} API path(s) in the app's own code. ${[...byTag]
-          .map(([t, ps]) => `${t}: ${list(ps, 5)}`)
-          .join(' · ')}.${risky.length ? ` Features behind ${risky.join(', ')} endpoints must be visible to App Review and allowed (5.3 real-money gaming needs licences; cash-out needs 3.1.1 compliance).` : ''}`,
+        detail: `${eps.length} API path(s) in the app's own code. ${byTag.size ? [...byTag].map(([t, ps]) => `${t}: ${list(ps, 5)}`).join(' · ') : list(eps.map((e) => e.path), 8)}.${risky.length ? ` Features behind ${risky.join(', ')} endpoints must be visible to App Review and allowed (5.3 real-money gaming needs licences; cash-out needs 3.1.1 compliance).` : ''}`,
         automatable: 'partial',
       });
     }
