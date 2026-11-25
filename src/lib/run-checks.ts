@@ -1,3 +1,4 @@
+import { THIRD_PARTY_LOGINS } from './apple-rules';
 import type {
   AnalyzeResponse,
   BinaryFindings,
@@ -264,29 +265,28 @@ export function runChecks(
   });
 
   const loginSdks = binary?.stringsHits.loginSdkHints ?? [];
-  const hasThirdPartyLogin =
-    meta.hasThirdPartyLogin ||
-    loginSdks.some((h) => /FBSDK|GoogleSignIn|GIDSignIn/i.test(h));
+  const providers = binary?.loginProviders;
+  const thirdParty = providers ? providers.filter((p) => THIRD_PARTY_LOGINS.test(p.name)) : [];
+  const apple = providers?.find((p) => p.name === 'Sign in with Apple');
+  const hasThirdPartyLogin = meta.hasThirdPartyLogin || (providers ? thirdParty.length > 0 : loginSdks.some((h) => /FBSDK|GoogleSignIn|GIDSignIn/i.test(h)));
+  // The provisioning profile may ALLOW Sign in with Apple without the app using it — only the signed entitlement / code counts
   const hasSiwa =
     meta.hasSignInWithApple ||
-    !!binary?.provisioning?.entitlements.includes('com.apple.developer.applesignin') ||
-    loginSdks.some((h) => /ASAuthorizationAppleID|SignInWithApple/i.test(h));
+    Boolean(apple) ||
+    (!providers && (!!binary?.provisioning?.entitlements.includes('com.apple.developer.applesignin') || loginSdks.some((h) => /ASAuthorizationAppleID|SignInWithApple/i.test(h))));
+  const ev = (p?: { name: string; evidence: string[] }) => (p ? `${p.name} (${p.evidence.slice(0, 2).join('; ')})` : '');
 
   add(checks, {
     id: '4.8',
     section: 'design',
     guideline: '4.8 Login Services',
     title: 'Sign in with Apple',
-    status: !hasThirdPartyLogin
-      ? 'pass'
-      : hasSiwa
-        ? 'pass'
-        : 'fail',
+    status: !hasThirdPartyLogin || hasSiwa ? 'pass' : 'fail',
     detail: !hasThirdPartyLogin
-      ? 'No third-party social login detected/declared.'
+      ? `No third-party social login in the code${providers?.length ? ` (only ${providers.map((p) => p.name).join(', ')})` : ''}${meta.hasThirdPartyLogin === false ? ' or declared' : ''}.`
       : hasSiwa
-        ? 'Third-party login + Sign in with Apple present/declared.'
-        : 'Third-party login without equivalent Sign in with Apple — common rejection.',
+        ? `Third-party login ${thirdParty.map(ev).join(', ') || '(declared)'} plus ${apple ? ev(apple) : 'Sign in with Apple (declared)'}. Show the Apple button with equal prominence on the same screen.`
+        : `Third-party login ${thirdParty.map(ev).join(', ') || '(declared)'} without Sign in with Apple or an equivalent privacy-focused login — common rejection. Add ASAuthorizationAppleIDProvider + the com.apple.developer.applesignin entitlement.`,
     automatable: 'full',
   });
 

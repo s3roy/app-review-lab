@@ -99,6 +99,39 @@ export const PRIVATE_API_HINTS = [
 ];
 export const DEPRECATED_API_HINTS = ['UIWebView'];
 export const PAYMENT_HINTS = ['Stripe', 'stripe.com', 'PayPal', 'braintree', 'Razorpay', 'RevenueCat', 'StoreKit', 'SKPayment'];
+/** AuthenticationServices class → what the app does with it. */
+export const AUTH_SERVICES_USE: [string, string][] = [
+  ['ASAuthorizationAppleIDProvider', 'Sign in with Apple'],
+  ['ASAuthorizationAppleIDButton', 'Sign in with Apple'],
+  ['ASAuthorizationAppleIDCredential', 'Sign in with Apple'],
+  ['ASWebAuthenticationSession', 'web login window'],
+  ['ASAuthorizationPlatformPublicKeyCredentialProvider', 'passkeys'],
+  ['ASAuthorizationSecurityKeyPublicKeyCredentialProvider', 'passkeys'],
+  ['ASAuthorizationPasswordProvider', 'saved-password sign-in'],
+  ['ASCredentialIdentityStore', 'password AutoFill'],
+  ['ASAuthorizationSingleSignOnProvider', 'enterprise single sign-on'],
+];
+
+/** Login providers proven by classes the binary defines (static SDK) or imports. */
+export const LOGIN_PROVIDER_CLASSES: [string, string[]][] = [
+  ['Facebook Login', ['FBSDKLoginManager', 'FBSDKLoginButton', 'FBSDKLoginManagerLoginResult', 'FBLoginButton']],
+  ['Google Sign-In', ['GIDSignIn', 'GIDSignInButton', 'GIDGoogleUser']],
+  ['Sign in with Apple', ['ASAuthorizationAppleIDProvider', 'ASAuthorizationAppleIDButton', 'ASAuthorizationAppleIDCredential']],
+  ['Truecaller', ['TCTrueSDK', 'TCTrueProfile', 'TCTrueProfileRequest']],
+  ['Snapchat Login', ['SCSDKLoginClient']],
+  ['X / Twitter Login', ['TWTRLogInButton', 'TWTRTwitter']],
+  ['LINE Login', ['LineSDKLoginManager']],
+];
+export const LOGIN_PROVIDER_SDKS: [string, RegExp][] = [
+  ['Facebook Login', /^FBSDKLoginKit$/i],
+  ['Google Sign-In', /^GoogleSignIn(Swift)?$/i],
+  ['Truecaller', /^TrueSDK$/i],
+  ['Snapchat Login', /^SCSDKLoginKit$/i],
+  ['LINE Login', /^LineSDK$/i],
+];
+/** Third-party / social logins that trigger 4.8 (Sign in with Apple or an equivalent must also be offered). */
+export const THIRD_PARTY_LOGINS = /^(Facebook Login|Google Sign-In|Truecaller|Snapchat Login|X \/ Twitter Login|LINE Login)$/;
+
 export const LOGIN_HINTS = ['FBSDKLogin', 'GoogleSignIn', 'GIDSignIn', 'ASAuthorizationAppleID', 'SignInWithApple'];
 export const SECRET_HINTS = ['sk_live_', 'rk_live_', 'sk_test_', 'service_role', 'BEGIN PRIVATE KEY', 'BEGIN RSA PRIVATE KEY', 'aws_secret_access_key', 'xoxb-', 'ghp_', 'sk-ant-', 'sk-proj-'];
 export const OBJECTIONABLE_HINTS = ['porn', 'xxx', 'escort', 'onlyfans'];

@@ -163,6 +163,12 @@ export type BinaryFindings = {
   screens?: { name: string; module?: string; kind: 'uikit' | 'swiftui' | 'nib'; superclass?: string; file: string }[];
   /** Notable system APIs and which binaries import them. */
   linkedApis?: { api: string; framework: string; by: string[] }[];
+  /** AuthenticationServices features each binary calls (Sign in with Apple, web login window, passkeys…). */
+  authServicesUse?: Record<string, string[]>;
+  /** Login providers proven by code / embedded SDKs / signed entitlement. */
+  loginProviders?: { name: string; evidence: string[] }[];
+  /** App classes renamed to dictionary words ("AmberBeacon", "CrispCanyon") by a renaming tool. */
+  renamedClasses?: { total: number; renamed: number; examples: string[] };
   /** Decoded Hermes (React Native) bundles. */
   hermes?: { file: string; version: number; strings: number; identifiers: number }[];
   /** UIWebView imported for real (precise), by binary. Empty when parsed and not linked. */

@@ -5,6 +5,9 @@ import {
   DEPRECATED_API_HINTS,
   LISTED_SDKS,
   LOGIN_HINTS,
+  AUTH_SERVICES_USE,
+  LOGIN_PROVIDER_CLASSES,
+  LOGIN_PROVIDER_SDKS,
   OBJECTIONABLE_HINTS,
   PAYMENT_HINTS,
   PRIVATE_API_HINTS,
@@ -422,6 +425,10 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
   const uiWebView = new Set<string>();
   const evidence = new Set<string>();
   const debugFound = new Map<string, { evidence: string; files: Set<string> }>();
+  /** AuthenticationServices: which part each binary really uses (Sign in with Apple vs web login window…). */
+  const authUse = new Map<string, Set<string>>();
+  /** Login SDK classes defined or imported per binary (static links included). */
+  const loginEvidence = new Map<string, Set<string>>();
   const evImports = [...new Set(Object.values(BACKGROUND_EVIDENCE).flatMap((x) => x.imports))];
   const evSelectors = [...new Set(Object.values(BACKGROUND_EVIDENCE).flatMap((x) => x.selectors))];
   let mainMo: MachOInfo | null = null;
@@ -515,6 +522,16 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
         (f.hitLocations![h] ??= []).push(where);
       }
       for (const l of libs) if (l in NOTABLE_FRAMEWORKS) (linked.get(l) ?? linked.set(l, new Set()).get(l)!).add(who);
+      for (const [cls, use] of AUTH_SERVICES_USE) if (has(cls)) (authUse.get(who) ?? authUse.set(who, new Set()).get(who)!).add(use);
+      const defined = new Set(classes);
+      for (const [provider, names] of LOGIN_PROVIDER_CLASSES) {
+        const hit = names.find((n) => has(n) || defined.has(n));
+        if (hit) (loginEvidence.get(provider) ?? loginEvidence.set(provider, new Set()).get(provider)!).add(`${hit} in ${who}`);
+      }
+      // Firebase Auth (the app's own email / phone / OTP accounts) — Swift SDK 11+ has no FIR… classes
+      if (defined.has('FIRAuth') || has('FIRAuth') || mo.swiftTypes.some((t) => t.module === 'FirebaseAuth')) {
+        (loginEvidence.get('Firebase Auth') ?? loginEvidence.set('Firebase Auth', new Set()).get('Firebase Auth')!).add(`FirebaseAuth in ${who}`);
+      }
       for (const w of ['WKWebView', 'SFSafariViewController']) if (has(w) && !f.webViewHints!.includes(w)) f.webViewHints!.push(w);
     } else {
       for (const rr of REQUIRED_REASON_APIS) {
@@ -547,7 +564,18 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
     by: [...usage.get(pu.key)!.by].slice(0, 8),
   }));
   f.missingUsageHints = f.apiUsage.filter((u) => !u.present).map((u) => u.key);
-  f.linkedApis = [...linked].map(([fw, by]) => ({ api: NOTABLE_FRAMEWORKS[fw]!, framework: fw, by: [...by].slice(0, 8) }));
+  f.linkedApis = [...linked].map(([fw, by]) => {
+    if (fw !== 'AuthenticationServices' || !f.preciseImports) return { api: NOTABLE_FRAMEWORKS[fw]!, framework: fw, by: [...by].slice(0, 8) };
+    // Say what each binary really uses instead of "Sign in with Apple / web auth"
+    const uses = new Set<string>();
+    const labelled = [...by].slice(0, 8).map((who) => {
+      const u = [...(authUse.get(who) ?? [])];
+      u.forEach((x) => uses.add(x));
+      return `${who} (${u.length ? u.join(', ') : 'linked, not called'})`;
+    });
+    return { api: uses.size ? [...uses].join(' · ') : 'linked only — no Sign in with Apple / web login calls', framework: fw, by: labelled };
+  });
+  f.authServicesUse = Object.fromEntries([...authUse].map(([k, v]) => [k, [...v]]));
   if (f.preciseImports) {
     f.uiWebViewLinkedBy = [...uiWebView];
     f.codeEvidence = [...evidence];
@@ -574,6 +602,19 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
       };
       if (domains.length) f.associatedDomains = domains;
     }
+  }
+
+  // Login SDKs from real code, not from strings (FBSDKCoreKit ships "FBSDKLogin…" text without the login kit)
+  if (f.preciseImports) {
+    for (const s of f.sdks) {
+      for (const [provider, sdkRe] of LOGIN_PROVIDER_SDKS) if (sdkRe.test(s.name)) (loginEvidence.get(provider) ?? loginEvidence.set(provider, new Set()).get(provider)!).add(`${s.name} SDK embedded`);
+    }
+    if (f.signedEntitlements?.keys.includes('com.apple.developer.applesignin')) (loginEvidence.get('Sign in with Apple') ?? loginEvidence.set('Sign in with Apple', new Set()).get('Sign in with Apple')!).add('com.apple.developer.applesignin signed');
+    f.loginProviders = [...loginEvidence].map(([name, ev]) => ({ name, evidence: [...ev].slice(0, 4) }));
+    const hint = { 'Facebook Login': 'FBSDKLogin', 'Google Sign-In': 'GIDSignIn', 'Sign in with Apple': 'ASAuthorizationAppleID' } as Record<string, string>;
+    const precise = f.loginProviders.map((p) => hint[p.name] ?? p.name);
+    for (const old of f.stringsHits.loginSdkHints) if (!precise.includes(old)) delete f.hitLocations![old];
+    f.stringsHits.loginSdkHints = precise;
   }
 
   analyzeAppCode(f, app, entries, read, mainMo, mainWhere);
@@ -666,12 +707,35 @@ function analyzeAppCode(
     names.push({ name: appModule, source: 'Swift module (Xcode target)' });
   }
   const classNames = [...appTypes.filter((t) => t.kind === 'class').map((t) => t.name), ...nibClasses.map((n) => n.name)];
+  const renamed = detectDictionaryRenaming([...appTypes.map((t) => t.name), ...nibClasses.map((n) => n.name)]);
+  if (renamed) {
+    f.renamedClasses = renamed;
+    if (f.obfuscation) {
+      f.obfuscation.reasons.push(
+        `${renamed.renamed} of ${renamed.total} app type names are random word pairs (${renamed.examples.slice(0, 5).join(', ')}) — the classes were renamed by a dictionary renaming tool. Strings and server keys are still readable.`,
+      );
+      if (f.obfuscation.verdict === 'none') f.obfuscation.verdict = 'possible';
+    }
+  }
   const prefixes = new Map<string, number>();
   for (const cn of new Set(classNames)) {
     const pre = cn.match(/^([A-Z][a-z0-9]{2,20})(?=[A-Z])/)?.[1];
     if (pre && !COMMON_SCREEN_WORDS.test(pre)) prefixes.set(pre, (prefixes.get(pre) ?? 0) + 1);
   }
-  for (const [pre, n] of prefixes) if (n >= 3) names.push({ name: pre, source: `${n} app classes named ${pre}…` });
+  // Renamed builds: "Amber…", "Crisp…" are dictionary words, not app names
+  // A prefix alone is usually a feature word ("Coupon…", "Lobby…"); keep it only when another part of the build
+  // uses the same name (legal page, nib, purpose string, bundle id, domain, Firebase project).
+  const elsewhere = [
+    ...names.map((n) => n.name),
+    f.info?.bundleId ?? '',
+    f.firebase?.projectId ?? '',
+    ...(f.webDomains ?? []),
+  ].map((x) => x.toLowerCase());
+  const confirmed = (pre: string) => {
+    const p = pre.toLowerCase();
+    return p.length >= 3 && elsewhere.some((x) => x === p || new RegExp(`(^|[^a-z])${p}([^a-z]|$)`).test(x));
+  };
+  if (!renamed) for (const [pre, n] of prefixes) if (n >= 3 && confirmed(pre)) names.push({ name: pre, source: `${n} app classes named ${pre}…` });
   f.identityNames = names.filter((n, i) => names.findIndex((x) => x.name.toLowerCase() === n.name.toLowerCase() && x.source === n.source) === i).slice(0, 30);
 
   // Obfuscation cross-check: nibs instantiate app classes that the binary no longer names
@@ -684,6 +748,28 @@ function analyzeAppCode(
       if (f.obfuscation.verdict === 'none') f.obfuscation.verdict = 'possible';
     }
   }
+}
+
+/** Second words that real code uses ("LoginView", "UserModel") — a renamer's nouns are not these. */
+const CODE_WORD = /^(View|Views|Controller|Controllers|Model|Models|Manager|Cell|Service|Services|Helper|Button|Label|Delegate|Data|Request|Response|Item|Items|Type|Kind|Error|Info|Screen|Store|Provider|Router|Coordinator|Handler|Builder|Factory|Client|Api|Config|Configuration|Settings|State|Action|Actions|Event|Events|Util|Utils|Extension|Protocol|Header|Footer|Section|Sheet|Card|Row|Bar|Tab|Page|Image|Text|Field|Picker|Player|Session|Socket|Token|User|Profile|Message|Chat|Call|Payment|Wallet|Plan|List|Detail|Details|Option|Options|Key|Keys|Result|Status|Mode|Style|Theme|Color|Colors|Font|Fonts|Constants|Wrapper|Container|Layout|Animation|Loader|Cache|Storage|Repository|Interactor|Presenter|Entity|Params|Payload|Case|Delegate|Source|Popup|Alert|Menu|Overlay|Badge|Icon|Avatar|Banner|Toast|Tile|Grid|Stack|Content|Body|Shape|Modifier|Preview|Previews|App|Scene|Window|Navigation|Flow|Step|Task|Job|Queue|Timer|Formatter|Parser|Decoder|Encoder|Mapper|Validator|Observer|Listener|Publisher|Subscriber|Bridge|Plugin|Module|Component|Feature|Effect|Reducer|Environment|Dependency|Container)$/;
+
+/**
+ * Dictionary renaming: most app type names are exactly two capitalised words that are not code
+ * vocabulary ("AmberBeacon", "CrispCanyon", "SageFalcon"), with many different first words.
+ */
+export function detectDictionaryRenaming(names: string[]): BinaryFindings['renamedClasses'] | undefined {
+  const uniq = [...new Set(names.filter((n) => n !== 'CodingKeys'))];
+  if (uniq.length < 30) return undefined;
+  const hits: string[] = [];
+  const firsts = new Set<string>();
+  for (const n of uniq) {
+    const m = n.match(/^([A-Z][a-z]{2,11})([A-Z][a-z]{2,11})$/);
+    if (!m || CODE_WORD.test(m[2]!) || CODE_WORD.test(m[1]!)) continue;
+    hits.push(n);
+    firsts.add(m[1]!);
+  }
+  if (hits.length / uniq.length < 0.4 || firsts.size < 10) return undefined;
+  return { total: uniq.length, renamed: hits.length, examples: hits.slice(0, 12) };
 }
 
 /** Decoded text (Hermes strings, nib UI text): same checks as raw files, without byte-level guessing. */

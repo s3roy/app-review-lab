@@ -122,6 +122,7 @@ export function ruleChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResul
   const loginLikely =
     Boolean(meta?.hasLogin) ||
     b.stringsHits.loginSdkHints.length > 0 ||
+    (b.loginProviders?.length ?? 0) > 0 ||
     Boolean(b.provisioning?.entitlements.includes('com.apple.developer.applesignin'));
   if (loginLikely) {
     const h = hits.get('has-account-deletion');

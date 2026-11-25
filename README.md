@@ -42,6 +42,11 @@ virtual currency, cash-out, betting, random chat, pay-to-unlock, region switches
 (bundle name, purpose strings, bundled privacy/terms pages, screen prefixes) are compared to catch reused or
 decoy builds and privacy policies written for another app.
 
+False-alarm guards: names defined by Apple / statically linked SDKs (`paymentMode` = StoreKit
+`SKProductDiscount`, `payment_type` = Firebase Analytics parameter, Facebook / Firebase In-App Messaging web-view
+names) only count when an app type owns them as a field. A class prefix ("Zera…") is an identity name only when
+another part of the build uses it too (legal page, nib, purpose string, bundle id, domain, Firebase project).
+
 ### Precise binary reading
 
 - **Mach-O** (`src/lib/macho.ts`): load commands, linked libraries, imported symbols with the library each comes
@@ -52,6 +57,11 @@ decoy builds and privacy policies written for another app.
   ITMS-90338 (private frameworks), plus IDFA / CallKit / VPN, with string matching as the fallback.
 - **Swift metadata** feeds config detection by type (`ApplicationUserMeta.rupeeToBean`), screens (UIKit view
   controllers via the superclass chain, SwiftUI views) and identity (shared class prefixes, Xcode target name).
+- **Login methods from code**: Facebook Login / Google Sign-In / Truecaller / Snapchat / LINE / X only when their
+  classes or kits are really in the build (FBSDKCoreKit ships "FBSDKLogin" strings without the login kit),
+  Sign in with Apple from `ASAuthorizationAppleIDProvider` or the *signed* entitlement (the profile allowing it is not
+  enough), Firebase Auth as the app's own login. AuthenticationServices is labelled per binary (Sign in with Apple,
+  web login window, passkeys, password AutoFill). 4.8 uses only this evidence.
 - **Nibs / storyboards** (`src/lib/nib.ts`, NIBArchive): custom classes and UI text; checks nib classes against
   the binary as an obfuscation tell.
 - **Hermes** (`src/lib/hermes.ts`): decodes React Native bytecode string tables (validated on hermesc v98 output
@@ -82,6 +92,11 @@ obfuscated builds by named protectors (iXGuard, Arxan, Promon, Hikari, OLLVM, Ap
 stubs (`datadiv_decode`), look-alike identifiers (`lIlIlI`, `O0O0O0`), readable-string density and the share of
 random-looking names (calibrated: normal binaries 9–16 % readable, 1–6 % random). When a build is encrypted or
 likely obfuscated, string-based passes become "unknown" and the score drops (−20 / −15 / −5).
+
+**Dictionary renaming** (`AmberBeacon`, `CrispCanyon`, `SageFalcon`): when ≥40 % of app type names are two non-code
+words with ≥10 different first words (normal apps measured at 9–23 %, renamed builds 89 %), the build is marked
+"possible" obfuscation, the class-prefix identity names are dropped, and look-alike matching skips type / screen
+names and uses server keys, own domains, SDKs, icon and Firebase project instead.
 
 ### Content rules (`src/lib/content-rules.ts`)
 

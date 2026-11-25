@@ -332,6 +332,38 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
               </VStack>
             </Box>
           )}
+          {binary.loginProviders && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1}>
+                Login methods in the code
+              </Text>
+              {binary.loginProviders.length ? (
+                <VStack align="stretch" spacing={0.5}>
+                  {binary.loginProviders.map((p) => (
+                    <Text key={p.name} fontSize="11px" color="#374151">
+                      <Text as="span" fontWeight="600">{p.name}</Text>
+                      <Text as="span" color="#9CA3AF"> · {p.evidence.join(' · ')}</Text>
+                    </Text>
+                  ))}
+                </VStack>
+              ) : (
+                <Text fontSize="11px" color="#6B7280">No login SDK or Sign in with Apple code found.</Text>
+              )}
+            </Box>
+          )}
+          {binary.renamedClasses && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1} color="#B45309">
+                Class names renamed ({binary.renamedClasses.renamed} of {binary.renamedClasses.total})
+              </Text>
+              <Text fontSize="11px" color="#374151">
+                App types were renamed to random word pairs by a renaming tool, so their names are not app names. Look-alike matching uses server keys, domains, SDKs, icon and Firebase project instead.
+              </Text>
+              <Text fontSize="11px" fontFamily="mono" color="#6B7280" mt={1} wordBreak="break-all">
+                {binary.renamedClasses.examples.join(', ')}
+              </Text>
+            </Box>
+          )}
           {(binary.similarApps?.length ?? 0) > 0 && (
             <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
               <Text fontSize="12px" fontWeight="600" mb={1} color="#B91C1C">

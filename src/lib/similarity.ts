@@ -15,6 +15,11 @@ export type Fingerprint = {
   screens: string[];
   sdks: string[];
   prefixes: string[];
+  /** Class names were renamed to dictionary words — type / screen names say nothing. */
+  renamed?: boolean;
+  /** First-party web domains (survive class renaming). */
+  domains?: string[];
+  firebaseProject?: string;
 };
 
 const PREFIX = 'fingerprints/';
@@ -32,7 +37,10 @@ export function fingerprintOf(meta: SubmissionMeta, b: BinaryFindings, id: strin
     config: [...new Set((b.configFlags ?? []).map((x) => x.name.toLowerCase()))],
     screens: [...new Set((b.screens ?? []).map((x) => x.name))],
     sdks: [...new Set(b.sdks.map((x) => x.name))],
-    prefixes: [...new Set((b.identityNames ?? []).filter((n) => /app classes named/.test(n.source)).map((n) => n.name))],
+    prefixes: b.renamedClasses ? [] : [...new Set((b.identityNames ?? []).filter((n) => /app classes named/.test(n.source)).map((n) => n.name))],
+    renamed: Boolean(b.renamedClasses) || undefined,
+    domains: [...new Set((b.webDomains ?? []).map((d) => d.toLowerCase().replace(/^www\./, '')))].slice(0, 100),
+    firebaseProject: b.firebase?.projectId,
   };
 }
 
@@ -77,8 +85,10 @@ export function compare(a: Fingerprint, b: Fingerprint): { score: number; reason
   const reasons: string[] = [];
   const dims: { weight: number; value: number }[] = [];
 
-  const ta = distinctiveTypes(a.types);
-  const tb = distinctiveTypes(b.types);
+  // Renamed builds: compare what renaming cannot change (server keys, domains, SDKs, icon, Firebase project)
+  const renamed = a.renamed || b.renamed;
+  const ta = renamed ? [] : distinctiveTypes(a.types);
+  const tb = renamed ? [] : distinctiveTypes(b.types);
   if (ta.length && tb.length) {
     const n = shared(ta, tb);
     dims.push({ weight: 0.35, value: Math.min(1, n / saturation(ta, tb, 15)) });
@@ -91,8 +101,8 @@ export function compare(a: Fingerprint, b: Fingerprint): { score: number; reason
     dims.push({ weight: 0.3, value: Math.min(1, n / saturation(ca, cb, 12)) });
     if (n >= 4) reasons.push(`${n} config keys in common (${ca.filter((x) => cb.includes(x)).slice(0, 4).join(', ')}…)`);
   }
-  const sa = distinctiveTypes(a.screens);
-  const sb = distinctiveTypes(b.screens);
+  const sa = renamed ? [] : distinctiveTypes(a.screens);
+  const sb = renamed ? [] : distinctiveTypes(b.screens);
   if (sa.length && sb.length) {
     const n = shared(sa, sb);
     dims.push({ weight: 0.1, value: Math.min(1, n / saturation(sa, sb, 8, 3)) });
@@ -109,6 +119,14 @@ export function compare(a: Fingerprint, b: Fingerprint): { score: number; reason
     if (n) reasons.push(`same class prefix (${a.prefixes.filter((x) => b.prefixes.includes(x)).join(', ')})`);
   }
 
+  const da = a.domains ?? [];
+  const db = b.domains ?? [];
+  if (da.length && db.length) {
+    const n = shared(da, db);
+    dims.push({ weight: 0.2, value: Math.min(1, n / saturation(da, db, 4, 2)) });
+    if (n >= 2) reasons.push(`${n} own domains in common (${da.filter((x) => db.includes(x)).slice(0, 3).join(', ')})`);
+  }
+
   const weight = dims.reduce((x, d) => x + d.weight, 0);
   let score = weight ? dims.reduce((x, d) => x + d.weight * d.value, 0) / weight : 0;
   // A shared SDK stack alone is common between unrelated apps — never more than a warning.
@@ -117,6 +135,11 @@ export function compare(a: Fingerprint, b: Fingerprint): { score: number; reason
     score += 0.2;
     reasons.push('identical app icon');
   }
+  if (a.firebaseProject && a.firebaseProject === b.firebaseProject) {
+    score += 0.15;
+    reasons.push(`same Firebase project (${a.firebaseProject})`);
+  }
+  if (renamed && score >= 0.5) reasons.push('class names renamed — compared by server keys, domains, SDKs and assets');
   if (a.teamId && a.teamId === b.teamId) {
     score += 0.05;
     reasons.push(`same signing team${a.teamName ? ` (${a.teamName})` : ''}`);

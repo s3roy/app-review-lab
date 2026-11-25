@@ -99,6 +99,19 @@ export function splitIdentifier(id: string): string[] {
 
 /** SDK-internal names that happen to match (Adjust, Firebase, Facebook, LiveKit, TRTC…). */
 const SDK_NOISE = /^_?(is|should|can|has)?(Idfa|Idfv|Skan|AdServices|Coppa|Gdpr|Tcf|Dma|Fb|Advertiser|Purpose|Analytics|Crashlytics|Firebase|Measurement|Attribution|Ice|Rtc|Rtp|Sdp)/;
+/**
+ * Exact names defined by Apple frameworks or SDKs that statically link into the main binary.
+ * Found as loose strings they say nothing about the app; as a field of an app type they still count.
+ *   paymentMode — StoreKit SKProductDiscount.paymentMode (read by Adjust / Facebook to log trials)
+ *   payment_type — Firebase / GA4 standard event parameter (AnalyticsParameterPaymentType)
+ *   fakeUIDelegate — Firebase In-App Messaging web view
+ *   wkWebView, augmentHybridWebView — Facebook SDK app-events bridge
+ */
+export const SDK_KNOWN_NAMES = new Set([
+  'paymentMode', 'payment_type', 'paymentType', 'fakeUIDelegate', 'wkWebView', 'augmentHybridWebView',
+  'shipping_tier', 'virtual_currency_name', 'earn_virtual_currency', 'spend_virtual_currency',
+  'isWebViewInspectable', 'webViewProcessDidTerminate',
+]);
 const IDENT = /(?:^|\n)(_{0,2}[a-z][A-Za-z0-9]{2,48}|[a-z][a-z0-9]*(?:_[a-z0-9]+){1,6})(?=\n|$)/g;
 
 export class ConfigScanner {
@@ -110,7 +123,7 @@ export class ConfigScanner {
     let m: RegExpExecArray | null;
     while ((m = IDENT.exec(text))) {
       const name = m[1]!;
-      if (this.flags.has(name) || SDK_NOISE.test(name)) continue;
+      if (this.flags.has(name) || SDK_NOISE.test(name) || SDK_KNOWN_NAMES.has(name.replace(/^_+/, ''))) continue;
       const words = splitIdentifier(name);
       if (words.length < 1 || words.length > 8) continue;
       const joined = name.replace(/^_+/, '').toLowerCase();
