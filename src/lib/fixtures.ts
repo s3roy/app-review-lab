@@ -63,5 +63,7 @@ export const FIXTURES: FixtureMeta[] = [
   { file: '25-server-decoy-config.ipa', note: 'Decoy switch + payment-route config', expect: 'Fail · 2.3.1 decoy · identity' },
   { file: '26-obfuscated-build.ipa', note: 'Obfuscated (look-alike names, decrypt stub)', expect: 'Warn · obfuscation' },
   { file: '27-fairplay-encrypted.ipa', note: 'App Store download (FairPlay)', expect: 'Fail · encrypted' },
+  { file: '28-react-native-hermes.ipa', note: 'React Native Hermes bundle (real hermesc)', expect: 'Fail · 3.1.1 web · config' },
+  { file: '29-real-ios-binary.ipa', note: 'Real arm64 binary (Xcode) imports', expect: 'Fail · 90809 · 90683 · 91053' },
   { file: '24-everything-risky.ipa', note: 'Talktime/live app: every content rule', expect: 'Fail · many' },
 ];

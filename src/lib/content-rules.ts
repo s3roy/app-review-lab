@@ -245,7 +245,7 @@ export type FileClass = { framework: boolean; ui: boolean };
 
 export function classifyFile(where: string): FileClass {
   const framework = /\.(framework|appex|bundle)\//i.test(where);
-  const ui = !framework && /\.(strings|stringsdict|js|jsbundle|hbc|html?|json|txt|xml)$/i.test(where);
+  const ui = !framework && /\.(strings|stringsdict|js|jsbundle|hbc|html?|json|txt|xml|nib)$/i.test(where);
   return { framework, ui };
 }
 

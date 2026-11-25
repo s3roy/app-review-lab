@@ -103,7 +103,7 @@ export type BinaryFindings = {
   provisioning?: Provisioning;
   sdks: SdkFinding[];
   /** Purpose-string keys required by API symbols found in the main app binary. */
-  apiUsage: { key: string; label: string; symbol: string; present: boolean; severity: 'fail' | 'warn' }[];
+  apiUsage: { key: string; label: string; symbol: string; present: boolean; severity: 'fail' | 'warn'; by?: string[] }[];
   /** Required-reason API use per bundle, with whether that bundle's manifest declares it. */
   requiredReasonApis: { bundle: string; category: string; label: string; symbol: string; declared: boolean }[];
   usageDescriptionKeys: string[];
@@ -136,7 +136,7 @@ export type BinaryFindings = {
   /** First-party web domains the app talks to / can load in a WebView (URLs, ATS exceptions, Associated Domains). */
   webDomains?: string[];
   /** Server-driven config flags (payment channel, decoy/real app, currency, cash-out, betting…). */
-  configFlags?: { name: string; category: string; strength: 'strong' | 'medium'; files: string[] }[];
+  configFlags?: { name: string; category: string; strength: 'strong' | 'medium'; files: string[]; owner?: string }[];
   /** Names the build uses for itself (bundle name, purpose strings, legal pages, screens). */
   identityNames?: { name: string; source: string }[];
   /** Content-rule matches (see content-rules.ts) with context samples and files. */
@@ -144,6 +144,29 @@ export type BinaryFindings = {
   associatedDomains?: string[];
   /** Which files each matched string was found in (paths from the .app, max 5 per string). */
   hitLocations?: Record<string, string[]>;
+  /** Every Mach-O parsed precisely (imports, Swift metadata). */
+  binaries?: {
+    path: string;
+    kind: 'main' | 'framework' | 'dylib' | 'other';
+    arch: string;
+    dylibs: number;
+    imports: number;
+    swiftTypes: number;
+    objcClasses: number;
+    module?: string;
+    notable: string[];
+    privateFrameworks: string[];
+  }[];
+  /** App screens from Swift class metadata, SwiftUI view names and nib / storyboard classes. */
+  screens?: { name: string; module?: string; kind: 'uikit' | 'swiftui' | 'nib'; superclass?: string; file: string }[];
+  /** Notable system APIs and which binaries import them. */
+  linkedApis?: { api: string; framework: string; by: string[] }[];
+  /** Decoded Hermes (React Native) bundles. */
+  hermes?: { file: string; version: number; strings: number; identifiers: number }[];
+  /** UIWebView imported for real (precise), by binary. Empty when parsed and not linked. */
+  uiWebViewLinkedBy?: string[];
+  /** True when at least the main binary's import table was read. */
+  preciseImports?: boolean;
   /** Main-binary obfuscation / FairPlay-encryption analysis — when set to likely/encrypted, string checks are blind. */
   obfuscation?: {
     encrypted: boolean;

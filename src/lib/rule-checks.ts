@@ -9,6 +9,15 @@ const quote = (samples: string[], n = 4) => samples.slice(0, n).map((s) => `"${s
 export function ruleChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResult[] {
   const out: CheckResult[] = [];
   const hits = new Map((b.ruleHits ?? []).map((h) => [h.id, h]));
+  // Linked system frameworks are exact evidence for these rules (import tables beat string matches)
+  for (const [fw, rule] of [['AdSupport', 'idfa'], ['CallKit', 'callkit'], ['NetworkExtension', 'vpn']] as const) {
+    const l = (b.linkedApis ?? []).find((x) => x.framework === fw);
+    if (!l) continue;
+    const h = hits.get(rule) ?? { id: rule, samples: [], files: [] };
+    h.samples = [`links ${fw}.framework (${l.by.slice(0, 3).join(', ')})`, ...h.samples];
+    for (const w of l.by) if (!h.files.includes(w)) h.files.push(w);
+    hits.set(rule, h);
+  }
   const has = (id: string) => hits.has(id);
   const strongPay = (b.paymentSignals ?? []).some((s) => s.kind !== 'gate' && s.strength === 'strong');
   const attString = b.usageDescriptionKeys.includes('NSUserTrackingUsageDescription');
@@ -44,6 +53,10 @@ export function ruleChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResul
       status: strong.length || otherNames.length ? 'fail' : 'warn',
       detail: `Server-config switches: ${names(decoy)} (in ${decoy[0]!.files[0]}).${
         otherNames.length ? ` The build also names other apps: ${[...new Set(otherNames.map((n) => n.name))].join(', ')} (see identity check).` : ''
+      }${
+        (b.screens ?? []).length
+          ? ` Native screens compiled into the app (what a reviewer sees when the switch is off): ${(b.screens ?? []).slice(0, 14).map((sc) => sc.name).join(', ')}${(b.screens ?? []).length > 14 ? ' …' : ''}.`
+          : ''
       } Showing App Review one app and users another is the most serious violation — Apple removes the app and usually terminates the developer account (2.3.1, 5.6). Ship one experience; if a flag is for something innocent (maintenance mode, A/B test), explain it in review notes.`,
       automatable: 'partial',
     });

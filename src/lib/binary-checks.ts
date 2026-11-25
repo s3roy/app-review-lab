@@ -156,8 +156,8 @@ export function binaryChecks(b: BinaryFindings | null, meta?: SubmissionMeta): C
       title: 'Linked protected APIs have purpose strings',
       status: missing.some((m) => m.severity === 'fail') ? 'fail' : missing.length ? 'warn' : 'pass',
       detail: missing.length
-        ? `Binary references ${missing.map((m) => `${m.label} (${m.symbol}) → needs ${m.key}`).join('; ')}. Apple flags this even if an SDK links the API — add a real string.`
-        : `Purpose strings present for every linked protected API: ${b.apiUsage.map((u) => u.label).join(', ')}.`,
+        ? `Binary references ${missing.map((m) => `${m.label} (${m.symbol}${m.by?.length ? `, used by ${m.by.slice(0, 3).join(', ')}` : ''}) → needs ${m.key}`).join('; ')}. Apple flags this even if an SDK links the API — add a real string.`
+        : `Purpose strings present for every linked protected API: ${b.apiUsage.map((u) => `${u.label}${u.by?.length ? ` (${u.by.slice(0, 2).join(', ')})` : ''}`).join(', ')}.`,
       automatable: 'full',
     });
   }
@@ -278,16 +278,39 @@ export function binaryChecks(b: BinaryFindings | null, meta?: SubmissionMeta): C
     });
   }
 
+  // —— Private frameworks linked (ITMS-90338) ——
+  const privateLinked = (b.binaries ?? []).filter((x) => x.privateFrameworks.length);
+  if (privateLinked.length) {
+    out.push({
+      id: 'ITMS-90338',
+      section: 'performance',
+      guideline: 'ITMS-90338 Non-public API usage',
+      title: 'No private frameworks linked',
+      status: 'fail',
+      detail: `${privateLinked.map((x) => `${binaryName(x.path)} links ${x.privateFrameworks.join(', ')}`).join(' · ')} (from /System/Library/PrivateFrameworks). Apps linking private frameworks are rejected at upload.`,
+      automatable: 'full',
+    });
+  }
+
   // —— Deprecated API (ITMS-90809) ——
   out.push({
     id: 'ITMS-90809',
     section: 'performance',
     guideline: 'ITMS-90809 Deprecated API',
     title: 'No UIWebView',
-    status: b.stringsHits.deprecatedApiHints.length ? 'fail' : 'pass',
-    detail: b.stringsHits.deprecatedApiHints.length
-      ? 'UIWebView references found — App Store no longer accepts apps using UIWebView. Migrate to WKWebView (often an outdated SDK).'
-      : 'No UIWebView references.',
+    // With import tables, only a real link counts; a mention in text (docs, error strings) is not UIWebView usage.
+    status: b.preciseImports
+      ? b.uiWebViewLinkedBy?.length ? 'fail' : 'pass'
+      : b.stringsHits.deprecatedApiHints.length ? 'fail' : 'pass',
+    detail: b.preciseImports
+      ? b.uiWebViewLinkedBy?.length
+        ? `UIWebView is imported by ${b.uiWebViewLinkedBy.join(', ')} — App Store no longer accepts it. Update that SDK or migrate to WKWebView.`
+        : b.stringsHits.deprecatedApiHints.length
+          ? 'The text "UIWebView" appears in the build, but no binary imports the UIWebView class — not flagged by Apple.'
+          : 'No binary imports UIWebView.'
+      : b.stringsHits.deprecatedApiHints.length
+        ? 'UIWebView references found — App Store no longer accepts apps using UIWebView. Migrate to WKWebView (often an outdated SDK).'
+        : 'No UIWebView references.',
     automatable: 'full',
   });
 
@@ -373,6 +396,10 @@ export function binaryChecks(b: BinaryFindings | null, meta?: SubmissionMeta): C
 
   out.push(...ruleChecks(b, meta));
   return out;
+}
+
+function binaryName(path: string): string {
+  return path.match(/([^/]+\.(?:framework|dylib|appex))(?:\/|$)/)?.[1] ?? path.split('/').pop()!;
 }
 
 function bundleLabel(root: string): string {

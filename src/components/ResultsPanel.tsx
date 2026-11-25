@@ -281,6 +281,83 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
               </Text>
             </Box>
           )}
+          {(binary.binaries?.length ?? 0) > 0 && (
+            <Box as="details" px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text as="summary" fontSize="12px" fontWeight="600" cursor="pointer">
+                Binaries read from import tables ({binary.binaries!.length})
+              </Text>
+              <Box overflowX="auto" mt={2}>
+                <Table size="sm" variant="simple">
+                  <Thead>
+                    <Tr>
+                      <Th fontSize="10px" px={2}>Binary</Th>
+                      <Th fontSize="10px" px={2}>Arch</Th>
+                      <Th fontSize="10px" px={2} isNumeric>Imports</Th>
+                      <Th fontSize="10px" px={2} isNumeric>Swift types</Th>
+                      <Th fontSize="10px" px={2}>Notable frameworks</Th>
+                    </Tr>
+                  </Thead>
+                  <Tbody>
+                    {binary.binaries!.map((x) => (
+                      <Tr key={x.path}>
+                        <Td fontSize="11px" fontFamily="mono" px={2} maxW="260px" whiteSpace="normal" wordBreak="break-all">
+                          {x.path.split('/').filter((p) => !p.endsWith('.app')).join('/') || x.path}
+                          {x.module ? ` · ${x.module}` : ''}
+                        </Td>
+                        <Td fontSize="11px" px={2}>{x.arch}</Td>
+                        <Td fontSize="11px" px={2} isNumeric>{x.imports}</Td>
+                        <Td fontSize="11px" px={2} isNumeric>{x.swiftTypes}</Td>
+                        <Td fontSize="11px" px={2} whiteSpace="normal" color={x.privateFrameworks.length ? '#B91C1C' : '#4B5563'}>
+                          {[...x.privateFrameworks.map((p) => `PRIVATE ${p}`), ...x.notable].join(', ') || '—'}
+                        </Td>
+                      </Tr>
+                    ))}
+                  </Tbody>
+                </Table>
+              </Box>
+            </Box>
+          )}
+          {(binary.linkedApis?.length ?? 0) > 0 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="12px" fontWeight="600" mb={1}>
+                System capabilities linked
+              </Text>
+              <VStack align="stretch" spacing={0.5}>
+                {binary.linkedApis!.map((l) => (
+                  <Text key={l.framework} fontSize="11px" color="#374151">
+                    <Text as="span" fontFamily="mono" fontWeight="600">{l.framework}</Text> — {l.api}
+                    <Text as="span" color="#9CA3AF"> · {l.by.join(', ')}</Text>
+                  </Text>
+                ))}
+              </VStack>
+            </Box>
+          )}
+          {(binary.screens?.length ?? 0) > 0 && (
+            <Box as="details" px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text as="summary" fontSize="12px" fontWeight="600" cursor="pointer">
+                Screens in the app ({binary.screens!.length})
+              </Text>
+              <VStack align="stretch" spacing={1} mt={2}>
+                {(['uikit', 'swiftui', 'nib'] as const).map((k) => {
+                  const xs = binary.screens!.filter((sc) => sc.kind === k);
+                  return xs.length ? (
+                    <Text key={k} fontSize="11px" fontFamily="mono" color="#374151" wordBreak="break-all">
+                      <Text as="span" fontWeight="700">{k === 'uikit' ? 'UIKit' : k === 'swiftui' ? 'SwiftUI' : 'Nib / storyboard'}:</Text>{' '}
+                      {xs.map((sc) => sc.name).join(', ')}
+                    </Text>
+                  ) : null;
+                })}
+              </VStack>
+            </Box>
+          )}
+          {(binary.hermes?.length ?? 0) > 0 && (
+            <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
+              <Text fontSize="11px" color="#374151">
+                React Native Hermes bundle decoded:{' '}
+                {binary.hermes!.map((h) => `${h.file} (bytecode v${h.version}, ${h.strings} strings, ${h.identifiers} identifiers)`).join(' · ')}
+              </Text>
+            </Box>
+          )}
           {(binary.configFlags?.length ?? 0) > 0 && (
             <Box px={4} py={3} borderTop="1px solid" borderColor="#F5F5F5">
               <Text fontSize="12px" fontWeight="600" mb={1.5} color="#B91C1C">
@@ -301,6 +378,14 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
                   </Flex>
                 ))}
               </VStack>
+              {binary.configFlags!.some((f) => f.owner) && (
+                <Text fontSize="11px" color="#374151" mt={1.5}>
+                  Config types:{' '}
+                  <Text as="span" fontFamily="mono">
+                    {[...new Set(binary.configFlags!.map((f) => f.owner).filter(Boolean))].join(', ')}
+                  </Text>
+                </Text>
+              )}
               <Text fontSize="10px" color="#9CA3AF" mt={1.5}>
                 Flag / config names compiled into the app (* = strong). The server decides their values at runtime.
               </Text>

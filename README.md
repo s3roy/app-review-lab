@@ -42,6 +42,21 @@ virtual currency, cash-out, betting, random chat, pay-to-unlock, region switches
 (bundle name, purpose strings, bundled privacy/terms pages, screen prefixes) are compared to catch reused or
 decoy builds and privacy policies written for another app.
 
+### Precise binary reading
+
+- **Mach-O** (`src/lib/macho.ts`): load commands, linked libraries, imported symbols with the library each comes
+  from (symtab two-level namespace + chained-fixups imports), ObjC class names and selectors, and Swift type
+  metadata (`__swift5_types` / `__swift5_fieldmd`: type names, module, superclass, stored properties). Matches
+  `nm -m` on real iOS binaries. Drives exact, attributed evidence for ITMS-90683 (which binary uses the camera),
+  ITMS-91053 (`NSFileSystemFreeSize imported from Foundation`), ITMS-90809 (only a real UIWebView import counts),
+  ITMS-90338 (private frameworks), plus IDFA / CallKit / VPN, with string matching as the fallback.
+- **Swift metadata** feeds config detection by type (`ApplicationUserMeta.rupeeToBean`), screens (UIKit view
+  controllers via the superclass chain, SwiftUI views) and identity (shared class prefixes, Xcode target name).
+- **Nibs / storyboards** (`src/lib/nib.ts`, NIBArchive): custom classes and UI text; checks nib classes against
+  the binary as an obfuscation tell.
+- **Hermes** (`src/lib/hermes.ts`): decodes React Native bytecode string tables (validated on hermesc v98 output
+  up to 6.5 MB bundles) so literals and identifiers are scanned one by one.
+
 ### Obfuscation & encryption (`src/lib/obfuscation.ts`)
 
 Reads `cryptid` from the Mach-O (`LC_ENCRYPTION_INFO`) to spot FairPlay-encrypted App Store downloads, and flags
@@ -79,7 +94,7 @@ Rule data lives in `src/lib/apple-rules.ts`; binary checks in `src/lib/binary-ch
 
 ## Fixtures
 
-`python3 scripts/make-fixtures.py` regenerates the 27 sample IPAs in `public/fixtures/`, one per check.
+`python3 scripts/make-fixtures.py` regenerates the 29 sample IPAs (28 = real hermesc bundle, 29 = real Xcode arm64 binary; sources in `scripts/assets/`) in `public/fixtures/`, one per check.
 
 ## Not Apple
 

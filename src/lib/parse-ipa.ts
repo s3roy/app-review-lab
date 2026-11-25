@@ -14,10 +14,15 @@ import {
   CERT_HOST,
   PAYMENT_FLOW_WORDS,
   WEBVIEW_HINTS,
+  REQUIRED_REASON_PRECISE,
+  NOTABLE_FRAMEWORKS,
 } from './apple-rules';
 import { PaymentDetector, classifyUrl } from './payment-detect';
 import { RuleScanner } from './content-rules';
 import { analyzeObfuscation } from './obfuscation';
+import { demangleObjCSwiftName, importBaseName, libShortName, parseMachO, viewControllers, type MachOInfo } from './macho';
+import { parseNib } from './nib';
+import { isHermes, parseHermes } from './hermes';
 import { ConfigScanner, namesFromLegalPage, namesFromPurposeStrings, type IdentityName } from './config-schema';
 import { isDict, parseMobileProvision, parsePlist, str, strArr, type PlistDict } from './plist';
 
@@ -367,10 +372,16 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
   }
   f.sdks = sdks.sort((a, b) => Number(b.listed) - Number(a.listed) || a.name.localeCompare(b.name));
 
-  // String / symbol scan across Mach-O binaries and text resources
+  // String / symbol scan across Mach-O binaries and text resources.
+  // Mach-Os that parse give exact evidence (import table, selectors, Swift metadata); strings are the fallback.
   const mainExe = `${app}/${f.info?.executable ?? app.split('/').pop()!.replace(/\.app$/i, '')}`;
   const rrHits = new Map<string, { bundle: string; category: string; label: string; symbol: string }>();
-  const usageSymbolHits = new Map<string, string>();
+  const usage = new Map<string, { symbol: string; by: Set<string> }>();
+  const linked = new Map<string, Set<string>>();
+  const uiWebView = new Set<string>();
+  let mainMo: MachOInfo | null = null;
+  let mainWhere = '';
+  f.binaries = [];
   let budget = MAX_TOTAL_SCAN;
   // Main executable first so it is never skipped by the budget
   const ordered = [...entries].sort((a, b) => Number(b.name === mainExe) - Number(a.name === mainExe));
@@ -392,17 +403,76 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
       f.executableBytes = size;
       if (macho) f.obfuscation = analyzeObfuscation(buf);
     }
-    scanInto(f, buf, macho || isMain, !macho, name.slice(name.lastIndexOf('/', app.length - 1) + 1));
+    const where = name.slice(name.lastIndexOf('/', app.length - 1) + 1);
+    scanInto(f, buf, macho || isMain, !macho, where);
     if (!macho && !isMain) continue;
     const owner = bundleRootOf(name) ?? app;
-    for (const rr of REQUIRED_REASON_APIS) {
-      const sym = rr.symbols.find((s) => buf.indexOf(s, 0, 'latin1') !== -1);
-      if (sym && !rrHits.has(`${owner}|${rr.category}`)) rrHits.set(`${owner}|${rr.category}`, { bundle: owner, ...rr, symbol: sym });
-    }
-    for (const pu of PROTECTED_API_USAGE) {
-      if (usageSymbolHits.has(pu.key)) continue;
-      const sym = pu.symbols.find((s) => buf.indexOf(s, 0, 'latin1') !== -1);
-      if (sym) usageSymbolHits.set(pu.key, sym);
+    const mo = macho ? parseMachO(buf) : null;
+    const precise = Boolean(mo && !mo.encrypted && (mo.imports.length > 0 || mo.dylibs.length > 0));
+
+    if (mo && precise) {
+      const who = binaryLabel(where);
+      const imp = new Map<string, string>();
+      for (const i of mo.imports) imp.set(importBaseName(i.name).replace(/\$.*$/, ''), libShortName(i.lib));
+      const has = (x: string) => imp.has(x);
+      const sel = (x: string) => mo.selectors.has(x) || mo.selectors.has(`${x}:`);
+      const libs = mo.dylibs.map((d) => libShortName(d.path));
+      const privateFw = mo.dylibs.filter((d) => /\/PrivateFrameworks\//.test(d.path)).map((d) => libShortName(d.path));
+      const modules = new Map<string, number>();
+      for (const t of mo.swiftTypes) if (t.module && !SYSTEM_SWIFT_MODULE.test(t.module)) modules.set(t.module, (modules.get(t.module) ?? 0) + 1);
+      f.binaries.push({
+        path: where,
+        kind: isMain ? 'main' : /\.framework\//.test(where) ? 'framework' : /\.dylib$/.test(where) ? 'dylib' : 'other',
+        arch: mo.arch,
+        dylibs: mo.dylibs.length,
+        imports: mo.imports.length,
+        swiftTypes: mo.swiftTypes.length,
+        objcClasses: mo.objcClasses.length,
+        module: [...modules].sort((x, y) => y[1] - x[1])[0]?.[0],
+        notable: [...new Set(libs.filter((l) => l in NOTABLE_FRAMEWORKS))],
+        privateFrameworks: privateFw,
+      });
+      if (isMain) {
+        mainMo = mo;
+        mainWhere = where;
+        f.preciseImports = true;
+      }
+      for (const rr of REQUIRED_REASON_APIS) {
+        const key = `${owner}|${rr.category}`;
+        if (rrHits.has(key)) continue;
+        const pr = REQUIRED_REASON_PRECISE[rr.category];
+        const sym = pr?.imports.find(has);
+        const s2 = sym ? undefined : pr?.selectors.find(sel);
+        if (sym) rrHits.set(key, { bundle: owner, ...rr, symbol: `${sym} (imported from ${imp.get(sym)})` });
+        else if (s2) rrHits.set(key, { bundle: owner, ...rr, symbol: `${s2} (Objective-C call)` });
+      }
+      for (const pu of PROTECTED_API_USAGE) {
+        const x = pu.symbols.find((y) => has(y) || sel(y));
+        if (!x) continue;
+        const u = usage.get(pu.key) ?? { symbol: has(x) ? `${x} (${imp.get(x)})` : x, by: new Set<string>() };
+        u.by.add(who);
+        usage.set(pu.key, u);
+      }
+      if (has('UIWebView')) uiWebView.add(who);
+      for (const pf of privateFw) {
+        const h = `PrivateFrameworks/${pf}`;
+        if (!f.stringsHits.privateApiHints.includes(h)) f.stringsHits.privateApiHints.push(h);
+        (f.hitLocations![h] ??= []).push(where);
+      }
+      for (const l of libs) if (l in NOTABLE_FRAMEWORKS) (linked.get(l) ?? linked.set(l, new Set()).get(l)!).add(who);
+      for (const w of ['WKWebView', 'SFSafariViewController']) if (has(w) && !f.webViewHints!.includes(w)) f.webViewHints!.push(w);
+    } else {
+      for (const rr of REQUIRED_REASON_APIS) {
+        const sym = rr.symbols.find((x) => buf.indexOf(x, 0, 'latin1') !== -1);
+        if (sym && !rrHits.has(`${owner}|${rr.category}`)) rrHits.set(`${owner}|${rr.category}`, { bundle: owner, ...rr, symbol: sym });
+      }
+      for (const pu of PROTECTED_API_USAGE) {
+        const sym = pu.symbols.find((x) => buf.indexOf(x, 0, 'latin1') !== -1);
+        if (!sym) continue;
+        const u = usage.get(pu.key) ?? { symbol: sym, by: new Set<string>() };
+        u.by.add(binaryLabel(where));
+        usage.set(pu.key, u);
+      }
     }
   }
   if (budget <= 0) f.parseNotes.push('Scan budget reached — some large files were skipped.');
@@ -413,16 +483,153 @@ function parseInner(f: BinaryFindings, data: Buffer): BinaryFindings {
   }));
 
   const keys = new Set(f.usageDescriptionKeys);
-  f.apiUsage = PROTECTED_API_USAGE.filter((pu) => usageSymbolHits.has(pu.key)).map((pu) => ({
+  f.apiUsage = PROTECTED_API_USAGE.filter((pu) => usage.has(pu.key)).map((pu) => ({
     key: pu.key,
     label: pu.label,
-    symbol: usageSymbolHits.get(pu.key)!,
+    symbol: usage.get(pu.key)!.symbol,
     present: keys.has(pu.key) || (pu.alt ?? []).some((k) => keys.has(k)),
     severity: pu.severity,
+    by: [...usage.get(pu.key)!.by].slice(0, 8),
   }));
   f.missingUsageHints = f.apiUsage.filter((u) => !u.present).map((u) => u.key);
+  f.linkedApis = [...linked].map(([fw, by]) => ({ api: NOTABLE_FRAMEWORKS[fw]!, framework: fw, by: [...by].slice(0, 8) }));
+  if (f.preciseImports) f.uiWebViewLinkedBy = [...uiWebView];
 
+  analyzeAppCode(f, app, entries, read, mainMo, mainWhere);
   return f;
+}
+
+/** "Zoti.app/Frameworks/LiveKitWebRTC.framework/LiveKitWebRTC" → "LiveKitWebRTC.framework"; "Zoti.app/Zoti" → "Zoti" */
+/** Swift's own / system modules — never the app's module. */
+const SYSTEM_SWIFT_MODULE = /^(__|_|Swift$|SwiftUI$|Foundation$|UIKit$|Combine$|ObjectiveC$|Darwin$|CoreGraphics$|Dispatch$|os$)/;
+
+function binaryLabel(where: string): string {
+  return where.match(/([^/]+\.(?:framework|dylib|appex))(?:\/|$)/)?.[1] ?? where.split('/').pop()!;
+}
+
+/**
+ * The app's own code: Swift types of the app module (config models, screens, identity prefixes),
+ * and the nibs / storyboards it ships (custom classes + UI text).
+ */
+function analyzeAppCode(
+  f: BinaryFindings,
+  app: string,
+  entries: { e: IZipEntry; name: string }[],
+  read: (p: string) => Buffer | null,
+  mo: MachOInfo | null,
+  mainWhere: string,
+) {
+  const screens: NonNullable<BinaryFindings['screens']> = [];
+  const objc = (mo?.objcClasses ?? []).map(demangleObjCSwiftName);
+  const exec = f.info?.executable;
+  const moduleCounts = new Map<string, number>();
+  for (const o of objc) if (o.module && !SYSTEM_SWIFT_MODULE.test(o.module)) moduleCounts.set(o.module, (moduleCounts.get(o.module) ?? 0) + 1);
+  const appModule =
+    (exec && mo?.swiftTypes.some((t) => t.module === exec) ? exec : undefined) ??
+    [...moduleCounts].sort((a, b) => b[1] - a[1])[0]?.[0] ??
+    f.binaries?.find((x) => x.kind === 'main')?.module;
+  const appTypes = mo && appModule ? mo.swiftTypes.filter((t) => t.module === appModule) : [];
+  const mainBin = f.binaries?.find((x) => x.kind === 'main');
+  if (mainBin && appModule) mainBin.module = appModule;
+
+  // Config models: every stored property of the app's own types goes through the config classifier
+  const c = cfg(f);
+  for (const t of appTypes) {
+    const owner = t.name === 'CodingKeys' ? (t.parents.at(-1) ?? t.name) : [...t.parents, t.name].join('.');
+    const bag = /(Config|Configuration|Settings?|Meta|Remote|Features?|Flags?|Switch(es)?|Toggles?|Options)$/.test(owner) || t.fields.length >= 25;
+    for (const field of t.fields) c.addField(owner, field, mainWhere, bag);
+  }
+
+  // Screens: UIKit view controllers (superclass chain) + SwiftUI views (by name) from the app module
+  if (mo && appModule) {
+    for (const v of viewControllers(mo.swiftTypes).filter((t) => t.module === appModule)) {
+      screens.push({ name: v.name, module: appModule, kind: 'uikit', superclass: v.superclass, file: mainWhere });
+    }
+    for (const t of appTypes) {
+      if (t.kind === 'struct' && /(View|Screen|Page)$/.test(t.name) && t.name !== 'View' && !t.parents.length) {
+        screens.push({ name: t.name, module: appModule, kind: 'swiftui', file: mainWhere });
+      }
+    }
+  }
+
+  // Nibs / storyboards shipped by the app (not by SDK bundles / frameworks)
+  const nibClasses: { name: string; module?: string; file: string }[] = [];
+  for (const { name } of entries) {
+    if (!name.startsWith(`${app}/`) || !/\.nib$/i.test(name)) continue;
+    const rel = name.slice(app.length + 1);
+    if (/\.(framework|bundle|appex)\//.test(rel)) continue;
+    const buf = read(name);
+    const nib = buf ? parseNib(buf) : null;
+    if (!nib) continue;
+    const where = name.slice(name.lastIndexOf('/', app.length - 1) + 1);
+    for (const cls of nib.customClasses) {
+      const d = demangleObjCSwiftName(cls);
+      nibClasses.push({ name: d.name, module: d.module, file: where });
+      if (!screens.some((s) => s.name === d.name)) screens.push({ name: d.name, module: d.module, kind: 'nib', file: where });
+    }
+    if (nib.strings.length) scanDecodedText(f, nib.strings.join('\n'), where);
+  }
+
+  // Payment-looking screens are strong, attributed signals
+  const TOPUP_SCREEN = /(Recharge|TopUp|Topup|Talktime|TalkTime|Wallet|Coins?|Diamonds?|Cashier|Checkout|WebPay|H5Pay|Payment|Withdraw|Vip|VIP|Store|Shop)/;
+  for (const s of screens) {
+    if (TOPUP_SCREEN.test(s.name)) det(f).add('screen', s.name, `${s.kind === 'nib' ? 'screen in nib/storyboard' : s.kind === 'swiftui' ? 'SwiftUI view' : `view controller (subclass of ${s.superclass})`}`, /Web|H5|Recharge|TopUp|Topup|Talktime|TalkTime|Cashier|Checkout/.test(s.name) ? 'strong' : 'medium', s.file);
+  }
+  f.screens = screens.slice(0, 200);
+
+  // Identity: Xcode target name and shared class-name prefixes ("Zera…ViewController")
+  const names = f.identityNames ?? [];
+  if (appModule && f.info?.displayName && appModule.toLowerCase() !== f.info.displayName.toLowerCase()) {
+    names.push({ name: appModule, source: 'Swift module (Xcode target)' });
+  }
+  const classNames = [...appTypes.filter((t) => t.kind === 'class').map((t) => t.name), ...nibClasses.map((n) => n.name)];
+  const prefixes = new Map<string, number>();
+  for (const cn of new Set(classNames)) {
+    const pre = cn.match(/^([A-Z][a-z0-9]{2,20})(?=[A-Z])/)?.[1];
+    if (pre && !COMMON_SCREEN_WORDS.test(pre)) prefixes.set(pre, (prefixes.get(pre) ?? 0) + 1);
+  }
+  for (const [pre, n] of prefixes) if (n >= 3) names.push({ name: pre, source: `${n} app classes named ${pre}…` });
+  f.identityNames = names.filter((n, i) => names.findIndex((x) => x.name.toLowerCase() === n.name.toLowerCase() && x.source === n.source) === i).slice(0, 30);
+
+  // Obfuscation cross-check: nibs instantiate app classes that the binary no longer names
+  const appNib = nibClasses.filter((n) => n.module === appModule);
+  if (f.obfuscation && mo && appNib.length >= 3) {
+    const known = new Set([...appTypes.map((t) => t.name), ...objc.map((o) => o.name)]);
+    const missing = appNib.filter((n) => !known.has(n.name));
+    if (missing.length / appNib.length > 0.5) {
+      f.obfuscation.reasons.push(`${missing.length} of ${appNib.length} classes used by nibs/storyboards are not named in the binary (${missing.slice(0, 3).map((m) => m.name).join(', ')}) — class names look renamed.`);
+      if (f.obfuscation.verdict === 'none') f.obfuscation.verdict = 'possible';
+    }
+  }
+}
+
+/** Decoded text (Hermes strings, nib UI text): same checks as raw files, without byte-level guessing. */
+function scanDecodedText(f: BinaryFindings, text: string, where: string) {
+  const b = Buffer.from(text, 'utf8');
+  const add = (bucket: keyof BinaryFindings['stringsHits'], hits: string[]) => {
+    for (const h of hits) {
+      if (!f.stringsHits[bucket].includes(h)) f.stringsHits[bucket].push(h);
+      const locs = (f.hitLocations![h] ??= []);
+      if (locs.length < 5 && !locs.includes(where)) locs.push(where);
+    }
+  };
+  add('secretHints', findAll(b, SECRET_HINTS));
+  add('paymentHints', findAll(b, PAYMENT_HINTS));
+  add('loginSdkHints', findAll(b, LOGIN_HINTS));
+  add('objectionableHints', findAll(b, OBJECTIONABLE_HINTS));
+  for (const h of findAll(b, WEBVIEW_HINTS)) if (!f.webViewHints!.includes(h)) f.webViewHints!.push(h);
+  for (const w of PAYMENT_FLOW_WORDS) {
+    if (!text.toLowerCase().includes(w)) continue;
+    let row = f.paymentFlowWords!.find((x) => x.word === w);
+    if (!row) f.paymentFlowWords!.push((row = { word: w, files: [] }));
+    if (row.files.length < 5 && !row.files.includes(where)) row.files.push(where);
+  }
+  for (const url of extractUrls(b)) noteUrl(f, url, where);
+  const d = det(f);
+  d.scanBytes(b, where);
+  d.scanText(text, where);
+  rules(f).scan(text, text.toLowerCase(), where);
+  if (!/\.(framework|appex|bundle)\//i.test(where)) cfg(f).scan(text, where);
 }
 
 function safeData(e: IZipEntry): Buffer | null {
@@ -438,6 +645,16 @@ function escapeRe(s: string): string {
 }
 
 function scanInto(f: BinaryFindings, buf: Buffer, code: boolean, text = !code, where = '?') {
+  // React Native Hermes bundle: decode the string table so literals / identifiers are scanned one by one
+  if (isHermes(buf)) {
+    const h = parseHermes(buf);
+    if (h) {
+      (f.hermes ??= []).push({ file: where, version: h.version, strings: h.strings.length, identifiers: h.identifiers.length });
+      scanDecodedText(f, [...h.strings, ...h.identifiers].join('\n'), where);
+      return;
+    }
+    f.parseNotes.push(`${where}: Hermes bytecode could not be decoded — scanned as raw bytes.`);
+  }
   const add = (bucket: keyof BinaryFindings['stringsHits'], hits: string[]) => {
     for (const h of hits) {
       if (!f.stringsHits[bucket].includes(h)) f.stringsHits[bucket].push(h);
@@ -464,10 +681,12 @@ function scanInto(f: BinaryFindings, buf: Buffer, code: boolean, text = !code, w
   const d = det(f);
   d.scanBytes(buf, where);
   const rs = rules(f);
+  const appLevel = !/\.(framework|appex|bundle)\//i.test(where);
+  const plainJs = /\.(js|jsbundle)$/i.test(where);
   const scanChunk = (text: string) => {
     d.scanText(text, where);
     rs.scan(text, text.toLowerCase(), where);
-    if (!/\.(framework|appex|bundle)\//i.test(where)) cfg(f).scan(text, where);
+    if (appLevel) cfg(f).scan(plainJs ? text.replace(/[^A-Za-z0-9_$]+/g, '\n') : text, where);
   };
   const decoded = decodeTextResource(buf, where);
   if (decoded !== null) scanChunk(decoded);

@@ -17,7 +17,7 @@ export type ConfigCategory =
   | 'unlock' // pay-to-unlock chats, pics, messages
   | 'region'; // country / region / timezone switches
 
-export type ConfigFlag = { name: string; category: ConfigCategory; strength: 'strong' | 'medium'; files: string[] };
+export type ConfigFlag = { name: string; category: ConfigCategory; strength: 'strong' | 'medium'; files: string[]; owner?: string };
 
 const PAY_PROVIDERS = ['razorpay', 'easebuzz', 'cashfree', 'paytm', 'phonepe', 'payu', 'juspay', 'ccavenue', 'instamojo', 'stripe', 'paypal', 'upi', 'gpay', 'googlepay', 'billdesk', 'mobikwik', 'pg', 'gateway', 'webpay', 'h5pay', 'thirdpay', 'alipay', 'wechatpay'];
 
@@ -108,13 +108,39 @@ export class ConfigScanner {
     }
   }
 
+  /**
+   * A stored property from Swift metadata. `owner` is its type (e.g. "ApplicationUserMeta");
+   * properties of config-bag types (…Config / …Settings / …Meta / many fields) are boosted to strong.
+   */
+  addField(owner: string, field: string, where: string, configBag: boolean) {
+    if (SDK_NOISE.test(field)) return;
+    const words = splitIdentifier(field);
+    if (!words.length || words.length > 8) return;
+    const joined = field.replace(/^_+/, '').toLowerCase();
+    const rule = RULES.find((r) => r.test(words, joined));
+    if (!rule) return;
+    const name = field.replace(/^_+/, '');
+    const strength = configBag ? 'strong' : rule.strength;
+    const prev = this.flags.get(name) ?? this.flags.get(`_${name}`);
+    if (prev) {
+      prev.owner ??= owner;
+      if (strength === 'strong') prev.strength = 'strong';
+      return;
+    }
+    if (this.flags.size >= 300) return;
+    this.flags.set(name, { name, category: rule.category, strength, files: [where], owner });
+  }
+
   result(): ConfigFlag[] {
     // de-duplicate "_x" vs "x"
     const byName = new Map<string, ConfigFlag>();
     for (const f of this.flags.values()) {
       const prev = byName.get(f.name);
-      if (!prev || (prev.strength === 'medium' && f.strength === 'strong')) byName.set(f.name, f);
-      else for (const w of f.files) if (!prev.files.includes(w)) prev.files.push(w);
+      if (!prev || (prev.strength === 'medium' && f.strength === 'strong')) byName.set(f.name, { ...f, owner: f.owner ?? prev?.owner });
+      else {
+        prev.owner ??= f.owner;
+        for (const w of f.files) if (!prev.files.includes(w)) prev.files.push(w);
+      }
     }
     const rank = { strong: 0, medium: 1 } as const;
     return [...byName.values()].sort((a, b) => rank[a.strength] - rank[b.strength] || a.category.localeCompare(b.category));

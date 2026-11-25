@@ -178,7 +178,22 @@ NEW = {
         'Payload/Store.app/PrivacyInfo.xcprivacy': manifest(),
         'Payload/Store.app/Store': macho_header(encrypted=True) + bytes((i * 131 + 17) % 256 for i in range(4096)),
     }),
+    # Built from real compiler output (sources in scripts/assets): hermesc bytecode v98 and an Xcode arm64 binary
+    '28-react-native-hermes.ipa': ('FAIL Hermes bundle: config keys, web checkout, stranger chat', lambda: {
+        'Payload/RNLive.app/Info.plist': base_info('RNLive'),
+        'Payload/RNLive.app/PrivacyInfo.xcprivacy': manifest(),
+        'Payload/RNLive.app/RNLive': macho_header(),
+        'Payload/RNLive.app/main.jsbundle': asset('rn-main.jsbundle'),
+    }),
+    '29-real-ios-binary.ipa': ('FAIL real arm64 imports: UIWebView, camera w/o string, undeclared APIs', lambda: {
+        'Payload/PayKit.app/Info.plist': base_info('PayKit'),
+        'Payload/PayKit.app/PrivacyInfo.xcprivacy': manifest(['NSPrivacyAccessedAPICategoryUserDefaults']),
+        'Payload/PayKit.app/PayKit': asset('PayKit-arm64'),
+    }),
 }
+
+def asset(name):
+    return open(os.path.join(os.path.dirname(__file__), 'assets', name), 'rb').read()
 
 if __name__ == '__main__':
     for f in sorted(os.listdir(DIR)):

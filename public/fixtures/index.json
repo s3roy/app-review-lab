@@ -1,5 +1,5 @@
 {
-  "count": 27,
+  "count": 29,
   "fixtures": [
     {
       "file": "01-clean-pass.ipa",
@@ -162,6 +162,18 @@
       "note": "FAIL App Store download (FairPlay-encrypted)",
       "size": 1365,
       "url": "/fixtures/27-fairplay-encrypted.ipa"
+    },
+    {
+      "file": "28-react-native-hermes.ipa",
+      "note": "FAIL Hermes bundle: config keys, web checkout, stranger chat",
+      "size": 2013,
+      "url": "/fixtures/28-react-native-hermes.ipa"
+    },
+    {
+      "file": "29-real-ios-binary.ipa",
+      "note": "FAIL real arm64 imports: UIWebView, camera w/o string, undeclared APIs",
+      "size": 13959,
+      "url": "/fixtures/29-real-ios-binary.ipa"
     }
   ]
 }

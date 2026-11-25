@@ -140,3 +140,51 @@ export const KNOWN_TLD = /\.(com|net|org|in|io|app|co|me|dev|live|vip|xyz|club|f
 export const PAYMENT_FLOW_WORDS = ['talktime', 'talk-time', 'recharge', 'topup', 'top-up', 'buycoins', 'buy-coins', 'coinstore', 'coin-store', 'diamondstore'];
 /** Symbols that show the app embeds a web view. */
 export const WEBVIEW_HINTS = ['WKWebView', 'SFSafariViewController', 'RNCWebView', 'flutter_inappwebview', 'webview_flutter'];
+
+/**
+ * Exact evidence for required-reason APIs from the import table / selector list (Apple's published API list).
+ * Used when the Mach-O parses; the string list in REQUIRED_REASON_APIS is the fallback.
+ */
+export const REQUIRED_REASON_PRECISE: Record<string, { imports: string[]; selectors: string[] }> = {
+  NSPrivacyAccessedAPICategoryUserDefaults: {
+    imports: ['NSUserDefaults', 'CFPreferencesCopyAppValue', 'CFPreferencesCopyValue', 'CFPreferencesSetAppValue', 'CFPreferencesSetValue', 'CFPreferencesAppSynchronize', 'CFPreferencesCopyKeyList'],
+    selectors: [],
+  },
+  NSPrivacyAccessedAPICategoryFileTimestamp: {
+    imports: ['NSFileCreationDate', 'NSFileModificationDate', 'NSURLContentModificationDateKey', 'NSURLCreationDateKey', 'getattrlist', 'getattrlistbulk', 'fgetattrlist', 'getattrlistat', 'stat', 'fstat', 'fstatat', 'lstat'],
+    selectors: ['fileModificationDate', 'fileCreationDate'],
+  },
+  NSPrivacyAccessedAPICategorySystemBootTime: { imports: ['mach_absolute_time'], selectors: ['systemUptime'] },
+  NSPrivacyAccessedAPICategoryDiskSpace: {
+    imports: ['NSURLVolumeAvailableCapacityKey', 'NSURLVolumeAvailableCapacityForImportantUsageKey', 'NSURLVolumeAvailableCapacityForOpportunisticUsageKey', 'NSURLVolumeTotalCapacityKey', 'NSFileSystemFreeSize', 'NSFileSystemSize', 'statfs', 'statvfs', 'fstatfs', 'fstatvfs'],
+    selectors: ['volumeAvailableCapacityForImportantUsage', 'volumeAvailableCapacityForOpportunisticUsage'],
+  },
+  NSPrivacyAccessedAPICategoryActiveKeyboards: { imports: [], selectors: ['activeInputModes'] },
+};
+
+/** System frameworks worth calling out when linked (what they imply for review). */
+export const NOTABLE_FRAMEWORKS: Record<string, string> = {
+  StoreKit: 'in-app purchase',
+  AdSupport: 'advertising identifier (IDFA)',
+  AppTrackingTransparency: 'ATT prompt',
+  WebKit: 'web views',
+  SafariServices: 'in-app browser',
+  CallKit: 'CallKit (blocked on China storefront)',
+  PushKit: 'VoIP push',
+  NetworkExtension: 'VPN / network extension',
+  LocalAuthentication: 'Face ID / Touch ID',
+  CoreLocation: 'location',
+  Contacts: 'contacts',
+  Photos: 'photo library',
+  HealthKit: 'HealthKit',
+  CoreBluetooth: 'Bluetooth',
+  AVFoundation: 'camera / microphone',
+  AuthenticationServices: 'Sign in with Apple / web auth',
+  ReplayKit: 'screen recording',
+  CoreTelephony: 'carrier info',
+  UserNotifications: 'notifications',
+  EventKit: 'calendars',
+  Speech: 'speech recognition',
+  MediaPlayer: 'media library',
+  CoreMotion: 'motion',
+};

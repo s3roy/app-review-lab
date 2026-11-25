@@ -33,6 +33,9 @@ export function toMarkdown(r: AnalyzeResponse, link?: string): string {
     if (b.sdks.length) lines.push(`- Frameworks: ${b.sdks.map((s) => s.name).join(', ')}`);
     if (b.obfuscation && b.obfuscation.verdict !== 'none') lines.push(`- **Obfuscation: ${b.obfuscation.verdict}** — ${b.obfuscation.reasons.join(' ')}`);
     if (b.webDomains?.length) lines.push(`- Web domains: ${b.webDomains.join(', ')}`);
+    if (b.linkedApis?.length) lines.push(`- System capabilities: ${b.linkedApis.map((l) => `${l.framework} (${l.by.join(', ')})`).join('; ')}`);
+    if (b.screens?.length) lines.push(`- Screens: ${b.screens.map((sc) => sc.name).join(', ')}`);
+    if (b.hermes?.length) lines.push(`- Hermes bundles: ${b.hermes.map((h) => `${h.file} v${h.version}`).join(', ')}`);
     if (b.configFlags?.length) {
       lines.push('', '### Server-controlled switches', '');
       for (const cat of [...new Set(b.configFlags.map((f) => f.category))]) {
