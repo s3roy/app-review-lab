@@ -18,6 +18,17 @@ export function ruleChecks(b: BinaryFindings, meta?: SubmissionMeta): CheckResul
     for (const w of l.by) if (!h.files.includes(w)) h.files.push(w);
     hits.set(rule, h);
   }
+  // "isoCountryCode" / "mobileCountryCode" only read the SIM country through CoreTelephony (CTCarrier).
+  // Without it they are just a model property (phone-number country pickers) — not region detection.
+  const geo = hits.get('geo-gate');
+  if (geo) {
+    const tele = (b.linkedApis ?? []).some((x) => x.framework === 'CoreTelephony' && x.by.some((w) => !/\.framework/i.test(w)));
+    // The CTCarrier selectors are spelled exactly isoCountryCode / mobileCountryCode; "ISOcountryCode" etc. are app properties
+    const carrier = (s: string) => /«\s*(iso|mobile)country_?code\s*»/i.test(s);
+    const realSelector = (s: string) => /«\s*(isoCountryCode|mobileCountryCode)\s*»/.test(s);
+    geo.samples = geo.samples.filter((s) => !carrier(s) || (tele && realSelector(s)));
+    if (!geo.samples.length) hits.delete('geo-gate');
+  }
   const has = (id: string) => hits.has(id);
   const strongPay = (b.paymentSignals ?? []).some((s) => s.kind !== 'gate' && s.strength === 'strong');
   const attString = b.usageDescriptionKeys.includes('NSUserTrackingUsageDescription');
