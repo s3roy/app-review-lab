@@ -206,12 +206,13 @@ export async function findSimilar(fp: Fingerprint, excludeId?: string, preloaded
   return [...best.values()].sort((x, y) => y.score - x.score).slice(0, 10);
 }
 
-/** The latest earlier upload of the same app (same name, or same bundle id). */
+/** The latest earlier upload of the same app (same name). */
 export function findPrevious(fp: Fingerprint, all: Fingerprint[]): Fingerprint | null {
   const name = fp.appName.trim().toLowerCase();
   const t = +new Date(fp.createdAt);
   const prev = all
-    .filter((o) => o.id !== fp.id && +new Date(o.createdAt) < t && (o.appName.trim().toLowerCase() === name || (fp.bundleId && o.bundleId === fp.bundleId)))
+    // Name only: dev builds of different apps share bundle ids like "app.ios.dev"
+    .filter((o) => o.id !== fp.id && +new Date(o.createdAt) < t && o.appName.trim().toLowerCase() === name)
     .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
   return prev[0] ?? null;
 }
