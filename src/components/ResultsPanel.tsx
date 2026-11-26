@@ -55,6 +55,12 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
   const verdictColor = summary.verdict === 'likely-reject' ? '#B91C1C' : summary.verdict === 'needs-attention' ? '#B45309' : '#047857';
   const i = binary?.info;
   const [rescanning, setRescanning] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'fail' | 'warn' | 'info' | 'pass'>('all');
+  const fails = checks.filter((c) => c.status === 'fail');
+  const scrollTo = (id: string) => {
+    if (typeof document === 'undefined') return;
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const canAdmin = Boolean(adminKey && result.reviewId && result.binaryPath);
   const rescan = async () => {
     setRescanning(true);
@@ -147,10 +153,10 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
         overflow="hidden"
       >
         <StatCell label="Score" value={`${summary.score}`} emphasis />
-        <StatCell label="Pass" value={String(summary.pass)} />
-        <StatCell label="Warn" value={String(summary.warn)} />
-        <StatCell label="Fail" value={String(summary.fail)} />
-        <StatCell label="Info" value={String(summary.info)} hideMobile />
+        <StatCell label="Pass" value={String(summary.pass)} tone="#047857" active={filter === 'pass'} onClick={() => setFilter(filter === 'pass' ? 'all' : 'pass')} />
+        <StatCell label="Warn" value={String(summary.warn)} tone="#B45309" active={filter === 'warn'} onClick={() => setFilter(filter === 'warn' ? 'all' : 'warn')} />
+        <StatCell label="Fail" value={String(summary.fail)} tone="#B91C1C" active={filter === 'fail'} onClick={() => setFilter(filter === 'fail' ? 'all' : 'fail')} />
+        <StatCell label="Info" value={String(summary.info)} active={filter === 'info'} onClick={() => setFilter(filter === 'info' ? 'all' : 'info')} hideMobile />
       </Grid>
 
       <Text fontSize="13px" color="#525252" mb={5} lineHeight="1.5">
@@ -163,6 +169,91 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
             ? 'No hard fails. Warnings often still need human or device confirmation.'
             : 'Automated gates look clear. Run live device QA before App Review.'}
       </Text>
+
+      {fails.length > 0 && (
+        <Box border="1px solid" borderColor="#FCA5A5" bg="#FEF2F2" borderRadius="8px" px={4} py={3} mb={4}>
+          <Text fontSize="13px" fontWeight="700" color="#991B1B" mb={2}>
+            {fails.length} blocker{fails.length > 1 ? 's' : ''} to fix before submitting
+          </Text>
+          <VStack align="stretch" spacing={1}>
+            {fails.map((c) => (
+              <Flex
+                key={c.id}
+                as="button"
+                onClick={() => {
+                  setFilter('all');
+                  setTimeout(() => scrollTo(`chk-${c.id}`), 60);
+                }}
+                align="baseline"
+                gap={2}
+                textAlign="left"
+                _hover={{ textDecoration: 'underline' }}
+              >
+                <Text fontSize="11px" fontFamily="mono" color="#B91C1C" flexShrink={0} minW="88px">
+                  {c.guideline.split(' ')[0]}
+                </Text>
+                <Text fontSize="12px" color="#7F1D1D">
+                  {c.title}
+                </Text>
+              </Flex>
+            ))}
+          </VStack>
+        </Box>
+      )}
+
+      <Flex
+        position="sticky"
+        top={0}
+        zIndex={5}
+        bg="rgba(255,255,255,0.92)"
+        backdropFilter="blur(8px)"
+        borderBottom="1px solid"
+        borderColor="#E5E7EB"
+        py={2}
+        mb={3}
+        gap={2}
+        align="center"
+        overflowX="auto"
+        sx={{ scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}
+      >
+        <Text fontSize="11px" color="#9CA3AF" fontWeight="600" flexShrink={0} pr={1}>
+          Jump to
+        </Text>
+        {ORDER.map((section) => {
+          const rows = checks.filter((c) => c.section === section);
+          if (!rows.length) return null;
+          const f = rows.filter((r) => r.status === 'fail').length;
+          const w = rows.filter((r) => r.status === 'warn').length;
+          return (
+            <Button
+              key={section}
+              size="xs"
+              variant="outline"
+              flexShrink={0}
+              borderColor="#E5E7EB"
+              fontWeight="500"
+              onClick={() => scrollTo(`sec-${section}`)}
+            >
+              {SECTION_META[section].label}
+              {f > 0 && (
+                <Box as="span" ml={1.5} px={1.5} borderRadius="full" bg="#FEE2E2" color="#B91C1C" fontSize="10px" fontWeight="700">
+                  {f}
+                </Box>
+              )}
+              {f === 0 && w > 0 && (
+                <Box as="span" ml={1.5} px={1.5} borderRadius="full" bg="#FEF3C7" color="#B45309" fontSize="10px" fontWeight="700">
+                  {w}
+                </Box>
+              )}
+            </Button>
+          );
+        })}
+        {filter !== 'all' && (
+          <Button size="xs" variant="ghost" color="#6B7280" onClick={() => setFilter('all')} flexShrink={0} ml="auto">
+            Showing {filter} · clear ✕
+          </Button>
+        )}
+      </Flex>
 
       {binary?.obfuscation && binary.obfuscation.verdict !== 'none' && (
         <Box
@@ -731,12 +822,16 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
 
       <VStack align="stretch" spacing={4}>
         {ORDER.map((section) => {
-          const rows = checks.filter((c) => c.section === section);
-          const fails = rows.filter((r) => r.status === 'fail').length;
-          const warns = rows.filter((r) => r.status === 'warn').length;
+          const all = checks.filter((c) => c.section === section);
+          const rows = filter === 'all' ? all : all.filter((c) => c.status === filter);
+          if (!rows.length) return null;
+          const fails = all.filter((r) => r.status === 'fail').length;
+          const warns = all.filter((r) => r.status === 'warn').length;
           return (
             <Box
               key={section}
+              id={`sec-${section}`}
+              scrollMarginTop="56px"
               border="1px solid"
               borderColor="#E5E5E5"
               borderRadius="8px"
@@ -808,7 +903,7 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
                   </Thead>
                   <Tbody>
                     {rows.map((c) => (
-                      <Tr key={c.id} _hover={{ bg: '#FAFAFA' }}>
+                      <Tr key={c.id} id={`chk-${c.id}`} _hover={{ bg: '#FAFAFA' }} sx={{ scrollMarginTop: '64px' }}>
                         <Td borderColor="#F5F5F5" py={3} verticalAlign="top">
                           <StatusBadge status={c.status} />
                         </Td>
@@ -860,12 +955,19 @@ function StatCell({
   value,
   emphasis,
   hideMobile,
+  tone,
+  active,
+  onClick,
 }: {
   label: string;
   value: string;
   emphasis?: boolean;
   hideMobile?: boolean;
+  tone?: string;
+  active?: boolean;
+  onClick?: () => void;
 }) {
+  const clickable = Boolean(onClick) && value !== '0';
   return (
     <Box
       px={4}
@@ -874,7 +976,16 @@ function StatCell({
       borderColor="#E5E5E5"
       display={hideMobile ? { base: 'none', md: 'block' } : 'block'}
       _last={{ borderRight: 'none' }}
+      position="relative"
+      cursor={clickable ? 'pointer' : 'default'}
+      onClick={clickable ? onClick : undefined}
+      bg={active ? '#F9FAFB' : 'transparent'}
+      _hover={clickable ? { bg: '#F9FAFB' } : undefined}
+      transition="background 0.12s"
+      role={clickable ? 'button' : undefined}
+      aria-pressed={clickable ? active : undefined}
     >
+      {active && <Box position="absolute" top={0} left={0} right={0} h="2px" bg={tone ?? '#171717'} />}
       <Text fontSize="11px" color="#A3A3A3" mb={1}>
         {label}
       </Text>
@@ -883,6 +994,7 @@ function StatCell({
         fontWeight="600"
         letterSpacing="-0.03em"
         lineHeight="1"
+        color={tone && Number(value) > 0 ? tone : '#171717'}
       >
         {value}
       </Text>
