@@ -61,50 +61,115 @@ export function swiftConfidentialReason(sc: SwiftConfidential): string {
   );
 }
 
-/**
- * Frida snippet (the reliable route): every secret is JSON-decoded from its deobfuscated bytes, so we
- * intercept Foundation's JSON decode and print short payloads that are a quoted string or array of
- * strings. Runs on a jailbroken device or an iOS Simulator build. For the user's OWN app only.
- */
-export const FRIDA_SNIPPET = String.raw`// frida -U -f <your.bundle.id> -l reveal-secrets.js
-// Each swift-confidential secret ends as JSON (a "quoted string" or ["array","of","strings"]).
-// JSONDecoder.decode(_:from:) receives that plaintext — we print only small JSON-string payloads.
-const sym = Process.enumerateSymbols ? null : null;
-Process.enumerateModules().forEach(m => {
-  Module.enumerateSymbols(m.name).forEach(s => {
-    if (!/JSONDecoder.*decode|_JSONDecoder.*unwrap/.test(s.name)) return;
-    try {
-      Interceptor.attach(s.address, { onEnter(args) {
-        // Foundation Data is passed by value; scan a few argument registers for a Data buffer.
-        for (let i = 2; i < 6; i++) {
-          try {
-            const p = args[i];
-            if (p.isNull()) continue;
-            const len = p.add(Process.pointerSize).readU64 ? Number(p.add(Process.pointerSize).readU64()) : 0;
-            if (len > 0 && len < 4096) {
-              const bytes = p.readPointer().readByteArray(len);
-              const txt = new TextDecoder().decode(new Uint8Array(bytes));
-              if (/^\s*(".*"|\[.*\])\s*$/s.test(txt)) console.log('[secret]', txt);
-            }
-          } catch (e) {}
-        }
-      }});
-    } catch (e) {}
-  });
-});
-console.log('Hooked. Exercise the app so each screen reads its secrets.');`;
+export type RevealStep = { cmd?: string; text: string };
+export type RevealMethod = {
+  id: 'lldb' | 'frida';
+  title: string;
+  best: boolean;
+  when: string;
+  needs: string[];
+  steps: RevealStep[];
+  /** A file the UI offers to download (Frida script). */
+  file?: { name: string; body: string };
+};
 
 /**
- * LLDB alternative: break where the deobfuscated Data is JSON-decoded and print it as a string.
- * Build the app from source (or use a debuggable build) so the symbol resolves.
+ * Two ways to read the hidden values, built for this specific build (bundle id filled in).
+ * The app itself holds the key, so we let the app do the decoding and read the result.
  */
-export const LLDB_SNIPPET = String.raw`# lldb, attached to your own debug build:
-# Each secret is JSON-decoded right after deobfuscation. Break on the decoder and print the input.
-(lldb) rbreak -l swift 'JSONDecoder.*decode'
-(lldb) breakpoint command add
-> # 'from:' Data is the plaintext JSON of one secret
-> po String(data: from, encoding: .utf8) as Any
-> continue
-> DONE
-(lldb) continue
-# Walk every screen; each printed "..." / ["..."] is a revealed secret.`;
+export function revealGuide(bundleId?: string): RevealMethod[] {
+  const bid = bundleId && /^[\w.-]+$/.test(bundleId) ? bundleId : 'YOUR.BUNDLE.ID';
+
+  // Reliable path — your own app: the $-projection runs the app's own deobfuscation and returns the plain value.
+  const lldb: RevealMethod = {
+    id: 'lldb',
+    title: 'With Xcode / LLDB — your own app',
+    best: true,
+    when: 'You built the app (you have the source). Works on the Simulator — no jailbreak, no device.',
+    needs: ['Xcode', 'the app project'],
+    steps: [
+      { text: 'Run the app from Xcode (▶). Any scheme, Simulator is fine.' },
+      { text: 'When it is running, click Pause (⏸) in the debug bar to drop into LLDB.' },
+      {
+        text: 'Print each obfuscated value by its projection name — the $ accessor runs the app\'s own decoder. Replace the enum and property with the ones from your #Obfuscate block:',
+        cmd: 'po YourObfuscatedLiterals.$apiKey',
+      },
+      {
+        text: 'To list them all at once, print the whole enum\'s projections, or set a one-line breakpoint that dumps every secret as it is first read:',
+        cmd: "expr -l swift -- import Foundation\npo [YourObfuscatedLiterals.$apiKey, YourObfuscatedLiterals.$baseURL]",
+      },
+      { text: 'Each printed "…" or ["…","…"] is a revealed literal. Confirm none is a stray payment URL or live key you did not mean to ship.' },
+    ],
+  };
+
+  // No-source path — an installed build on a jailbroken device, using Frida. Best-effort.
+  const frida: RevealMethod = {
+    id: 'frida',
+    title: 'With Frida — installed app, no source',
+    best: false,
+    when: 'You only have the installed .ipa on a jailbroken device (or a Frida-gadget build). Best-effort — tune the hook to your Foundation version.',
+    needs: ['a jailbroken device', 'frida-tools on your Mac', 'Frida server running on the device'],
+    steps: [
+      { text: 'Save the script (button below) as reveal-secrets.js.' },
+      { text: 'Launch the app under Frida with the script loaded:', cmd: `frida -U -f ${bid} -l reveal-secrets.js --no-pause` },
+      { text: 'Walk through the app. Each screen prints its secrets as it reads them, tagged [secret].' },
+      { text: 'If nothing prints, widen SIZE_MAX in the script or switch the hook to CryptoKit AES.GCM.open (noted at the top of the file).' },
+    ],
+    file: { name: 'reveal-secrets.js', body: FRIDA_SCRIPT(bid) },
+  };
+
+  return [lldb, frida];
+}
+
+/** Frida script tailored to one bundle id. Best-effort; prints JSON-shaped plaintext at the JSON-decode step. */
+function FRIDA_SCRIPT(bid: string): string {
+  return String.raw`// reveal-secrets.js — swift-confidential string reveal (best-effort)
+// Run: frida -U -f ${bid} -l reveal-secrets.js --no-pause
+//
+// How it works: every obfuscated literal is JSON-decoded from its deobfuscated bytes the moment the
+// app reads it. We watch Foundation's JSON entry points and print short payloads that look like a
+// JSON string or array of strings. If your Foundation build decodes elsewhere, switch to the
+// CryptoKit fallback at the bottom (uncomment) — the decrypt output is the plaintext for
+// encrypt-last pipelines.
+'use strict';
+const SIZE_MAX = 4096;            // raise if a secret is longer
+const JSONish = /^\s*(".*"|\[.*\])\s*$/s;
+const seen = new Set();
+
+function report(bytes) {
+  try {
+    const txt = new TextDecoder().decode(new Uint8Array(bytes));
+    if (JSONish.test(txt) && !seen.has(txt)) { seen.add(txt); console.log('[secret]', txt); }
+  } catch (e) {}
+}
+
+// Scan a pointer that may be the start of a Foundation.Data backing buffer.
+function tryData(p) {
+  if (!p || p.isNull()) return;
+  try {
+    const buf = p.readPointer();
+    const len = p.add(Process.pointerSize).readU64().toNumber();
+    if (len > 0 && len < SIZE_MAX && !buf.isNull()) report(buf.readByteArray(len));
+  } catch (e) {}
+}
+
+let hooks = 0;
+for (const m of Process.enumerateModules()) {
+  if (!/Foundation|CoreFoundation|${bid.replace(/[.*+?^<>${}()|[\]\\]/g, '\\$&')}/.test(m.name) && hooks > 0) continue;
+  for (const s of Module.enumerateSymbols(m.name)) {
+    if (!/JSONDecoder.*decode|JSONScanner|__JSONDecoder.*unwrap/.test(s.name)) continue;
+    try {
+      Interceptor.attach(s.address, { onEnter(args) { for (let i = 1; i < 6; i++) tryData(args[i]); } });
+      hooks++;
+    } catch (e) {}
+  }
+}
+console.log('[reveal] hooks:', hooks, '— exercise every screen so each secret is read at least once.');
+
+// —— Fallback: uncomment to print CryptoKit decrypt output directly (encrypt-last pipelines) ——
+// for (const m of Process.enumerateModules()) for (const s of Module.enumerateSymbols(m.name)) {
+//   if (!/CryptoKit.*(AES|ChaChaPoly).*open|decryptData/.test(s.name)) continue;
+//   try { Interceptor.attach(s.address, { onLeave(ret) { tryData(ret); } }); } catch (e) {}
+// }
+`;
+}
