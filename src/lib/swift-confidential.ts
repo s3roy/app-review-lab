@@ -121,55 +121,71 @@ export function revealGuide(bundleId?: string): RevealMethod[] {
   return [lldb, frida];
 }
 
-/** Frida script tailored to one bundle id. Best-effort; prints JSON-shaped plaintext at the JSON-decode step. */
+/**
+ * Frida script tailored to one bundle id. Kept in sync with frida/reveal-secrets.js (the standalone kit).
+ * Best-effort: runs three hook strategies and prints only JSON the library actually produces (no false
+ * positives), but may need per-iOS tuning. See frida/README.md.
+ */
 function FRIDA_SCRIPT(bid: string): string {
-  return String.raw`// reveal-secrets.js — swift-confidential string reveal (best-effort)
-// Run: frida -U -f ${bid} -l reveal-secrets.js --no-pause
-//
-// How it works: every obfuscated literal is JSON-decoded from its deobfuscated bytes the moment the
-// app reads it. We watch Foundation's JSON entry points and print short payloads that look like a
-// JSON string or array of strings. If your Foundation build decodes elsewhere, switch to the
-// CryptoKit fallback at the bottom (uncomment) — the decrypt output is the plaintext for
-// encrypt-last pipelines.
-'use strict';
-const SIZE_MAX = 4096;            // raise if a secret is longer
-const JSONish = /^\s*(".*"|\[.*\])\s*$/s;
+  return String.raw`'use strict';
+// reveal-secrets.js — dump swift-confidential string literals at runtime (best-effort).
+//   frida -U -f ${bid} -l reveal-secrets.js --no-pause
+//   # already running:   frida -U -n <AppName> -l reveal-secrets.js
+// The key, nonce and step order live in the app, so we watch it decode and print the plaintext. Three
+// strategies run at once; whichever your iOS build routes through prints the value. If nothing prints,
+// raise SIZE_MAX, then see the TUNING notes at the bottom. Test only an app you are authorised to.
+
+const SIZE_MAX = 8192;
 const seen = new Set();
 
-function report(bytes) {
-  try {
-    const txt = new TextDecoder().decode(new Uint8Array(bytes));
-    if (JSONish.test(txt) && !seen.has(txt)) { seen.add(txt); console.log('[secret]', txt); }
-  } catch (e) {}
+function looksSecret(txt) {
+  if (!txt || txt.length < 2 || txt.length > SIZE_MAX) return false;
+  const t = txt.trim();
+  if (!((t[0] === '"' && t[t.length - 1] === '"') || (t[0] === '[' && t[t.length - 1] === ']'))) return false;
+  try { const v = JSON.parse(t); return typeof v === 'string' || (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string')); }
+  catch (_) { return false; }
 }
-
-// Scan a pointer that may be the start of a Foundation.Data backing buffer.
-function tryData(p) {
-  if (!p || p.isNull()) return;
-  try {
-    const buf = p.readPointer();
-    const len = p.add(Process.pointerSize).readU64().toNumber();
-    if (len > 0 && len < SIZE_MAX && !buf.isNull()) report(buf.readByteArray(len));
-  } catch (e) {}
+function emit(tag, bytes) {
+  if (!bytes) return;
+  let txt; try { txt = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(bytes)); } catch (_) { return; }
+  if (!looksSecret(txt) || seen.has(txt)) return;
+  seen.add(txt); console.log('[secret ' + tag + '] ' + txt.trim());
 }
-
+function readMaybeData(p) {
+  if (!p || p.isNull()) return [];
+  const out = []; const P = Process.pointerSize;
+  const tryBuf = (bufPtr, len) => { try { if (bufPtr.isNull()) return; const n = len.toNumber ? len.toNumber() : Number(len); if (n > 0 && n < SIZE_MAX) out.push(bufPtr.readByteArray(n)); } catch (_) {} };
+  try { tryBuf(p.readPointer(), p.add(P).readU64()); } catch (_) {}
+  try { const s = p.readPointer(); tryBuf(s.add(P).readPointer(), s.add(2 * P).readU64()); } catch (_) {}
+  try { tryBuf(p.add(P).readPointer(), p.readU64()); } catch (_) {}
+  return out;
+}
 let hooks = 0;
+function attach(addr, onEnter, onLeave) { try { Interceptor.attach(addr, { onEnter, onLeave }); hooks++; return true; } catch (_) { return false; } }
+
 for (const m of Process.enumerateModules()) {
-  if (!/Foundation|CoreFoundation|${bid.replace(/[.*+?^<>${}()|[\]\\]/g, '\\$&')}/.test(m.name) && hooks > 0) continue;
-  for (const s of Module.enumerateSymbols(m.name)) {
-    if (!/JSONDecoder.*decode|JSONScanner|__JSONDecoder.*unwrap/.test(s.name)) continue;
-    try {
-      Interceptor.attach(s.address, { onEnter(args) { for (let i = 1; i < 6; i++) tryData(args[i]); } });
-      hooks++;
-    } catch (e) {}
+  const sys = /Foundation|CoreFoundation|CryptoKit|libswift/.test(m.name);
+  let symbols; try { symbols = Module.enumerateSymbols(m.name); } catch (_) { continue; }
+  for (const s of symbols) {
+    const name = s.name;
+    // Strategy 1 — JSONDecoder sees the plaintext JSON of every secret.
+    if (/JSONDecoder.*decode|JSONScanner|_JSONDecoder.*unwrap/.test(name)) {
+      attach(s.address, function (args) { for (let i = 1; i < 8; i++) for (const b of readMaybeData(args[i])) emit('json', b); });
+      continue;
+    }
+    // Strategy 2 — CryptoKit decrypt output (plaintext for encrypt-last pipelines).
+    if (sys && /(AES\.GCM|ChaChaPoly).*open|decryptData/.test(name)) {
+      attach(s.address, function () {}, function (ret) {
+        for (const r of [ret, this.context.x0, this.context.x1, this.context.x8]) for (const b of readMaybeData(r)) emit('crypto', b);
+      });
+      continue;
+    }
   }
 }
-console.log('[reveal] hooks:', hooks, '— exercise every screen so each secret is read at least once.');
+console.log('[reveal] attached ' + hooks + ' hook(s). Walk every screen so each secret is read at least once.');
 
-// —— Fallback: uncomment to print CryptoKit decrypt output directly (encrypt-last pipelines) ——
-// for (const m of Process.enumerateModules()) for (const s of Module.enumerateSymbols(m.name)) {
-//   if (!/CryptoKit.*(AES|ChaChaPoly).*open|decryptData/.test(s.name)) continue;
-//   try { Interceptor.attach(s.address, { onLeave(ret) { tryData(ret); } }); } catch (e) {}
-// }
+// TUNING — nothing printed? Raise SIZE_MAX; confirm 'frida-ps -U | grep <app>'; dump decode symbols with
+//   frida -U -n <App> -e 'Process.enumerateModules().forEach(m=>{try{Module.enumerateSymbols(m.name).forEach(s=>{if(/[Dd]ecode|JSON/.test(s.name))console.log(m.name,s.name)})}catch(e){}})'
+// and add the symbol to Strategy 1. Most exact route: frida-swift-bridge (call the $-projection accessors).
 `;
 }
