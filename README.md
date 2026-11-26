@@ -127,6 +127,14 @@ stubs (`datadiv_decode`), look-alike identifiers (`lIlIlI`, `O0O0O0`), readable-
 random-looking names (calibrated: normal binaries 9–16 % readable, 1–6 % random). When a build is encrypted or
 likely obfuscated, string-based passes become "unknown" and the score drops (−20 / −15 / −5).
 
+**swift-confidential** (`src/lib/swift-confidential.ts`): detects the securevale/swift-confidential library
+(`ConfidentialCore` + `DataShuffler` / `DataCrypter` / `DataCompressor`) and reports which techniques and ciphers
+are linked. This hides only the literals a developer marked (keys, hosts, a payment URL), not the whole binary, so
+the verdict is "possible" and no passes are marked unknown. Static recovery is unreliable (per-secret step order is
+compiled as code, names stripped), so the report hands the user a **runtime reveal snippet** (Frida + LLDB): every
+secret is JSON-decoded the instant the app reads it, so one hook on the decoded bytes prints all hidden values — run
+against your own build, nothing leaves the device.
+
 **Dictionary renaming** (`AmberBeacon`, `CrispCanyon`, `SageFalcon`): when ≥40 % of app type names are two non-code
 words with ≥10 different first words (normal apps measured at 9–23 %, renamed builds 89 %), the build is marked
 "possible" obfuscation, the class-prefix identity names are dropped, and look-alike matching skips type / screen

@@ -247,6 +247,13 @@ export type BinaryFindings = {
     decryptStubs: string[];
     verdict: 'none' | 'possible' | 'likely' | 'encrypted';
     reasons: string[];
+    swiftConfidential?: {
+      present: boolean;
+      techniques: ('randomization' | 'encryption' | 'compression')[];
+      cryptoAlgorithms: string[];
+      compressionAlgorithms: string[];
+      pipelineHint: number;
+    };
   };
   scannedFiles: number;
   parseNotes: string[];

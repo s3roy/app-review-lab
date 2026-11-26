@@ -21,6 +21,7 @@ import { download, reviewNotes, toMarkdown, verdictLabel } from '@/lib/report-ex
 import { SECTION_META } from '@/lib/guidelines';
 import type { AnalyzeResponse, GuidelineSection } from '@/lib/types';
 import { StatusBadge } from './StatusBadge';
+import { FRIDA_SNIPPET, LLDB_SNIPPET } from '@/lib/swift-confidential';
 
 const ORDER: GuidelineSection[] = [
   'safety',
@@ -183,6 +184,47 @@ export function ResultsPanel({ result, onNew, adminKey, onReplace }: Props) {
           <Text fontSize="12px" color="#4B5563" mt={1} lineHeight="1.5">
             {binary.obfuscation.reasons.join(' ')}
           </Text>
+        </Box>
+      )}
+
+      {binary?.obfuscation?.swiftConfidential?.present && (
+        <Box border="1px solid" borderColor="#BFDBFE" bg="#EFF6FF" borderRadius="8px" px={4} py={3} mb={4}>
+          <Text fontSize="13px" fontWeight="700" color="#1E3A8A">
+            Hidden string literals (swift-confidential) — reveal them on your own build
+          </Text>
+          <Text fontSize="12px" color="#334155" mt={1} lineHeight="1.6">
+            Selected literals (usually API keys, hosts or a payment URL) are stored obfuscated and decoded at runtime using{' '}
+            {binary.obfuscation.swiftConfidential.techniques
+              .map((t) => (t === 'randomization' ? 'byte-shuffle' : t === 'encryption' ? 'encrypt' : 'compress'))
+              .join(' + ')}
+            {binary.obfuscation.swiftConfidential.cryptoAlgorithms.length
+              ? ` (ciphers: ${binary.obfuscation.swiftConfidential.cryptoAlgorithms.join(', ')})`
+              : ''}
+            . They can&apos;t be read from the file alone — each secret is JSON-decoded the moment the app uses it, so one hook prints them all. Run this against <b>your own</b> app; nothing leaves the device.
+          </Text>
+          <HStack mt={2} spacing={2}>
+            <Button variant="outline" h="30px" fontSize="12px" onClick={() => copy(FRIDA_SNIPPET, 'Frida snippet')}>
+              Copy Frida snippet
+            </Button>
+            <Button variant="outline" h="30px" fontSize="12px" onClick={() => copy(LLDB_SNIPPET, 'LLDB snippet')}>
+              Copy LLDB snippet
+            </Button>
+          </HStack>
+          <Box
+            as="pre"
+            mt={2}
+            p={3}
+            bg="#0F172A"
+            color="#E2E8F0"
+            borderRadius="6px"
+            fontSize="11px"
+            fontFamily="ui-monospace, monospace"
+            overflowX="auto"
+            whiteSpace="pre"
+            maxH="220px"
+          >
+            {FRIDA_SNIPPET}
+          </Box>
         </Box>
       )}
 

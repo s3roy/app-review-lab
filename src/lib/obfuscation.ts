@@ -4,6 +4,8 @@
  * An obfuscated build should not quietly score well — every string-based check is blind on it.
  */
 
+import { analyzeSwiftConfidential, swiftConfidentialReason, type SwiftConfidential } from './swift-confidential';
+
 export type Obfuscation = {
   /** FairPlay: LC_ENCRYPTION_INFO cryptid = 1 — code/strings are ciphertext until decrypted on device. */
   encrypted: boolean;
@@ -20,6 +22,8 @@ export type Obfuscation = {
   decryptStubs: string[];
   verdict: 'none' | 'possible' | 'likely' | 'encrypted';
   reasons: string[];
+  /** Present when the swift-confidential library is detected — selected literals hidden, not the whole binary. */
+  swiftConfidential?: SwiftConfidential;
 };
 
 const PROTECTORS: [RegExp, string][] = [
@@ -134,8 +138,8 @@ export function analyzeObfuscation(buf: Buffer): Obfuscation {
   const obfuscators = PROTECTORS.filter(([re]) => re.test(probe(buf, re))).map(([, n]) => n);
   // swift-confidential (ConfidentialCore) hides only the literals a developer marks — usually keys / URLs.
   // Its "deobfuscate" functions are not a sign that every string is encrypted.
-  const confidential = buf.indexOf('ConfidentialCore', 0, 'latin1') !== -1 && buf.indexOf('DeobfuscationStep', 0, 'latin1') !== -1;
-  const decryptStubs = STUBS.filter((s) => buf.indexOf(s, 0, 'latin1') !== -1).filter((s) => !(confidential && s === 'deobfuscate'));
+  const swiftConfidential = analyzeSwiftConfidential(buf);
+  const decryptStubs = STUBS.filter((s) => buf.indexOf(s, 0, 'latin1') !== -1).filter((s) => !(swiftConfidential && s === 'deobfuscate'));
 
   let verdict: Obfuscation['verdict'] = 'none';
   if (encrypted) {
@@ -143,10 +147,7 @@ export function analyzeObfuscation(buf: Buffer): Obfuscation {
     reasons.push('Main binary is FairPlay-encrypted (cryptid = 1) — this is an App Store download, so code and strings are ciphertext.');
   } else {
     if (obfuscators.length) reasons.push(`Protector named in binary: ${obfuscators.join(', ')}.`);
-    if (confidential)
-      reasons.push(
-        'swift-confidential (ConfidentialCore) hides selected string literals — usually API keys, hosts or URLs. The rest of the strings are plain text, so string checks still work, but hidden values (for example a payment URL) are not seen.',
-      );
+    if (swiftConfidential) reasons.push(swiftConfidentialReason(swiftConfidential));
     if (decryptStubs.length) reasons.push(`String-decryption routine(s): ${decryptStubs.join(', ')}.`);
     if (homoglyph >= 20) reasons.push(`${homoglyph} look-alike identifiers (lIlIlI / O0O0O0) — homoglyph renaming.`);
     const strong = obfuscators.length > 0 || decryptStubs.length > 0 || homoglyph >= 20;
@@ -154,10 +155,10 @@ export function analyzeObfuscation(buf: Buffer): Obfuscation {
     const randomish = sampled >= 500 && randomIdentifierRatio > 0.45;
     if (sparse) reasons.push(`Very few readable strings for a ${(buf.length / 1024 ** 2).toFixed(0)} MB binary (${(stringDensity * 100).toFixed(1)} % of bytes) — strings may be encrypted.`);
     if (randomish) reasons.push(`${Math.round(randomIdentifierRatio * 100)} % of ${sampled} sampled identifiers look random — symbols may be renamed.`);
-    verdict = strong || (sparse && randomish) ? 'likely' : sparse || randomish || confidential ? 'possible' : 'none';
+    verdict = strong || (sparse && randomish) ? 'likely' : sparse || randomish || swiftConfidential ? 'possible' : 'none';
   }
 
-  return { encrypted, stringDensity, identifiersSampled: sampled, randomIdentifierRatio, homoglyphIdentifiers: homoglyph, obfuscators, decryptStubs, verdict, reasons };
+  return { encrypted, stringDensity, identifiersSampled: sampled, randomIdentifierRatio, homoglyphIdentifiers: homoglyph, obfuscators, decryptStubs, verdict, reasons, swiftConfidential };
 }
 
 /** Cheap pre-check: only build a string when the protector's first letters exist. */
